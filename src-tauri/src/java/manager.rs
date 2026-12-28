@@ -1,0 +1,1 @@
+//! Поиск и скачивание Java (Adoptium Temurin). TODO: реализовать.
