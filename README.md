@@ -104,7 +104,8 @@ npm install
 npm run tauri dev
 
 # 4. Соберите релиз под нужную платформу
-npm run tauri build<div align="center">
+npm run tauri build
+<div align="center">
 
 # 🦅 Launcher v2
 
