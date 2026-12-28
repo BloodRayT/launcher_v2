@@ -1,0 +1,62 @@
+# Промокоды FenixCraft Launcher v2.
+#
+# Файл читается лаунчером при вводе промокода: code -> уровень кейса.
+# При первом запуске копируется в папку данных лаунчера
+# (Windows: %APPDATA%\ru.fenixcraft.launcher-v2\promocodes.yaml),
+# там его можно править без пересборки.
+#
+# Уровни кейсов — от простого к платиновому (5 уровней):
+#   simple   — Простой кейс
+#   uncommon — Необычный кейс
+#   rare     — Редкий кейс
+#   epic     — Эпический кейс
+#   platinum — Платиновый кейс
+
+cases:
+  simple:
+    name: Простой кейс
+    tier: 1
+  uncommon:
+    name: Необычный кейс
+    tier: 2
+  rare:
+    name: Редкий кейс
+    tier: 3
+  epic:
+    name: Эпический кейс
+    tier: 4
+  platinum:
+    name: Платиновый кейс
+    tier: 5
+
+promocodes:
+  - code: FENIX
+    case: simple
+    description: Приветственный кейс
+  - code: START
+    case: simple
+    description: Кейс для новичков
+  - code: WINTER
+    case: uncommon
+    description: Зимний кейс
+  - code: FRIENDS
+    case: uncommon
+    description: Кейс для игры с друзьями
+  - code: PHOENIX
+    case: rare
+    description: Кейс Феникса
+  - code: CREATE
+    case: rare
+    description: Кейс инженера
+  - code: DRAGON
+    case: epic
+    description: Кейс дракона
+  - code: NETHER
+    case: epic
+    description: Кейс Нижнего мира
+  - code: PLATINUM
+    case: platinum
+    description: Платиновый кейс
+  - code: FENIX2026
+    case: platinum
+    description: Платиновый кейс в честь запуска v2

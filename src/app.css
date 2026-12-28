@@ -1,0 +1,171 @@
+@import "tailwindcss";
+
+/*
+ * Дизайн-токены FenixCraft Launcher v2.
+ * Источник: design/reference/01-main-screen.webp — тёмный уголь + оранжевый акцент.
+ */
+@theme {
+  /* Фон и поверхности */
+  --color-coal-950: #16120e;
+  --color-coal-900: #1d1813;
+  --color-coal-800: #241d17;
+  --color-coal-700: #2e261e;
+  --color-coal-600: #3a3128;
+  --color-coal-500: #4a3f34;
+
+  /* Оранжевый акцент (кнопка «Играть», активные элементы) */
+  --color-ember-200: #ffd2a6;
+  --color-ember-300: #ffb066;
+  --color-ember-400: #ff8a1e;
+  --color-ember-500: #f4590a;
+  --color-ember-600: #d9480a;
+
+  /* Текст */
+  --color-sand-50: #f5f0ea;
+  --color-sand-100: #e7dfd5;
+  --color-sand-200: #d8cfc3;
+  --color-sand-300: #c9bfb2;
+  --color-sand-400: #b8afa3;
+  --color-sand-500: #a89f94;
+
+  /* Статусы */
+  --color-online: #4ade80;
+  --color-warning: #facc15;
+  --color-offline: #f87171;
+
+  --font-sans: "Segoe UI", "Noto Sans", system-ui, sans-serif;
+  --font-display: "Montserrat", "Segoe UI", system-ui, sans-serif;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background-color: var(--color-coal-950);
+  color: var(--color-sand-50);
+  font-family: var(--font-sans);
+  user-select: none;
+  overflow: hidden;
+}
+
+/* Свечение оранжевой кнопки «Играть»: 3D-кромка снизу + ореол */
+.ember-glow {
+  box-shadow:
+    0 0 26px 4px rgb(244 89 10 / 0.45),
+    0 5px 0 0 #a83a04;
+}
+
+/* Малое свечение: бейджи «v2» */
+.ember-glow-sm {
+  box-shadow: 0 0 8px rgb(244 89 10 / 0.5);
+}
+
+/* Оранжевая рамка со свечением: кнопка выбора сборки */
+.ember-frame {
+  box-shadow: 0 0 14px rgb(244 89 10 / 0.25);
+}
+
+/*
+ * Матовое стекло: попапы, карточки, панели.
+ * Значения — CSS-переменные, чтобы будущая система тем могла их переопределять
+ * через load_theme без пересборки.
+ */
+:root {
+  --glass-bg: rgb(29 24 19 / 0.58);
+  --glass-bg-solid: rgb(29 24 19 / 0.94);
+  --glass-border: rgb(255 255 255 / 0.09);
+  --glass-shadow: 0 18px 46px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.35);
+  --ember-glow-soft: 0 0 20px rgb(244 89 10 / 0.32);
+}
+
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--glass-border);
+}
+
+/* Fallback для сборок WebKitGTK без backdrop-filter: плотная заливка вместо размытия */
+@supports not ((backdrop-filter: blur(12px)) or (-webkit-backdrop-filter: blur(12px))) {
+  .glass {
+    background: var(--glass-bg-solid);
+  }
+}
+
+.glass-hover {
+  transition:
+    transform 0.18s ease,
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.glass-hover:hover {
+  transform: translateY(-2px);
+  border-color: rgb(255 138 30 / 0.5);
+  box-shadow: var(--ember-glow-soft);
+}
+
+.glass-active {
+  border-color: rgb(255 138 30 / 0.65);
+  box-shadow: var(--ember-glow-soft);
+}
+
+.glass-input {
+  background: rgb(0 0 0 / 0.28);
+  border: 1px solid var(--glass-border);
+  outline: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.glass-input:focus {
+  border-color: rgb(255 138 30 / 0.65);
+  box-shadow: 0 0 0 3px rgb(244 89 10 / 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glass-hover {
+    transition:
+      border-color 0.18s ease,
+      box-shadow 0.18s ease;
+  }
+  .glass-hover:hover {
+    transform: none;
+  }
+}
+
+/* Тонкий скроллбар в списках новостей */
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-coal-600);
+  border-radius: 3px;
+}
+
+/* Панель параметров запуска (LaunchControl).
+ * Держится здесь, а не в <style> SFC: @tailwindcss/vite ловит баг
+ * (tailwindcss#20000), отдавая плагину весь .svelte-файл вместо CSS-блока. */
+.launch-panel {
+  transform: translateY(-50%);
+  box-shadow: var(--glass-shadow);
+  animation: launch-panel-in 0.16s ease-out;
+}
+
+@keyframes launch-panel-in {
+  from {
+    opacity: 0;
+    transform: translate(-8px, -50%) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launch-panel {
+    animation: none;
+  }
+}
