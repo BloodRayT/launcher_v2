@@ -408,6 +408,8 @@
   }
 
   function modrinthErrorMessage(err: unknown): string {
+    // Tauri invoke отклоняется строкой (Rust Err(String)) — показываем её текст.
+    if (typeof err === "string") return err;
     return err instanceof Error && err.name === "TimeoutError"
       ? "Modrinth не ответил вовремя. Проверьте соединение и повторите поиск."
       : err instanceof Error

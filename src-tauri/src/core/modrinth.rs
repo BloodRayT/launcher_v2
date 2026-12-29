@@ -44,6 +44,22 @@ async fn get_json(
     serde_json::from_slice(&bytes).map_err(|err| format!("Некорректный ответ Modrinth: {err}"))
 }
 
+/// Собрать параметр `facets` для поиска Modrinth: JSON-массив массивов строк,
+/// например `[["project_type:modpack"],["versions:1.21.1"]]`.
+/// Плоский `["project_type:modpack"]` Modrinth отвергает с HTTP 400.
+fn search_facets(kind: &str, mc_version: Option<&str>, loader: Option<&str>) -> String {
+    let mut facets: Vec<String> = vec![format!("[\"project_type:{kind}\"]")];
+    if let Some(mc) = mc_version.map(str::trim).filter(|v| !v.is_empty()) {
+        facets.push(format!("[\"versions:{mc}\"]"));
+    }
+    if kind == "mod" {
+        if let Some(loader) = loader.map(str::trim).filter(|v| !v.is_empty()) {
+            facets.push(format!("[\"categories:{}\"]", loader.to_lowercase()));
+        }
+    }
+    format!("[{}]", facets.join(","))
+}
+
 /// Поиск проектов Modrinth с фасетами по типу, версии Minecraft и загрузчику.
 #[tauri::command]
 pub async fn search_modrinth(
@@ -57,19 +73,14 @@ pub async fn search_modrinth(
     let kind = project_type.unwrap_or_else(|| "mod".into());
     let offset = offset.unwrap_or(0).min(1000);
     let limit = limit.unwrap_or(20).clamp(1, 50);
-    let mut facets: Vec<String> = vec![format!("[\"project_type:{kind}\"]")];
-    if let Some(mc) = mc_version.filter(|v| !v.trim().is_empty()) {
-        facets.push(format!("[\"versions:{}\"]", mc.trim()));
-    }
-    if kind == "mod" {
-        if let Some(loader) = loader.filter(|v| !v.trim().is_empty()) {
-            facets.push(format!("[\"categories:{}\"]", loader.trim().to_lowercase()));
-        }
-    }
     let url = format!(
         "{API}/search?query={}&facets={}&offset={offset}&limit={limit}",
         urlencoding(query.trim()),
-        urlencoding(&facets.join(","))
+        urlencoding(&search_facets(
+            &kind,
+            mc_version.as_deref(),
+            loader.as_deref()
+        ))
     );
     let state = DownloadState::default();
     let client = api::client(Duration::from_secs(20))?;
@@ -480,5 +491,39 @@ mod tests {
         assert_eq!(dependency_mods("fabric", "shader"), vec!["iris", "sodium"]);
         assert_eq!(dependency_mods("neoforge", "shader"), vec!["oculus", "embeddium"]);
         assert!(dependency_mods("fabric", "mod").is_empty());
+    }
+
+    #[test]
+    fn search_facets_is_a_nested_json_array() {
+        // Modrinth требует массив массивов; плоский список даёт HTTP 400.
+        assert_eq!(
+            search_facets("modpack", None, None),
+            "[[\"project_type:modpack\"]]"
+        );
+        assert_eq!(
+            search_facets("mod", Some("1.21.1"), Some("NeoForge")),
+            "[[\"project_type:mod\"],[\"versions:1.21.1\"],[\"categories:neoforge\"]]"
+        );
+    }
+
+    /// Живой запрос к Modrinth (запускать: cargo test live_ -- --ignored).
+    #[test]
+    #[ignore]
+    fn live_search_mrpack_returns_hits() {
+        let result = tauri::async_runtime::block_on(search_modrinth(
+            String::new(),
+            Some("modpack".into()),
+            None,
+            None,
+            Some(0),
+            Some(18),
+        ));
+        match result {
+            Ok(data) => {
+                eprintln!("live search: total={} hits={}", data.total, data.hits.len());
+                assert!(!data.hits.is_empty());
+            }
+            Err(err) => panic!("live search failed: {err}"),
+        }
     }
 }

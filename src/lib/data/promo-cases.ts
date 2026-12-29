@@ -2,10 +2,10 @@
 // Промокод ищется в promocodes.yaml (Rust core::promo в Tauri,
 // встроенная копия YAML в браузерном предпросмотре) и открывает кейс своего уровня.
 
-import { BACKGROUNDS, FRAMES, NICK_GRADIENTS, type ShopItem } from "./catalog";
+import { AVATARS, BACKGROUNDS, FRAMES, NICK_GRADIENTS, type ShopItem } from "./catalog";
 
 export type PromoCaseId = "simple" | "uncommon" | "rare" | "epic" | "platinum";
-export type PromoItemKind = "frame" | "background" | "gradient";
+export type PromoItemKind = "frame" | "background" | "gradient" | "avatar";
 
 export interface PromoPoolEntry {
   kind: PromoItemKind;
@@ -31,6 +31,7 @@ export interface PromoCaseTier {
 
 const paidFrames = FRAMES.filter((f) => f.price > 0);
 const paidBackgrounds = BACKGROUNDS.filter((b) => b.price > 0);
+const paidAvatars = AVATARS.filter((a) => a.price > 0);
 
 export const PROMO_CASES: Record<PromoCaseId, PromoCaseTier> = {
   simple: {
@@ -74,6 +75,7 @@ export const PROMO_CASES: Record<PromoCaseId, PromoCaseTier> = {
     pool: [
       ...paidFrames.map((f) => ({ kind: "frame" as const, id: f.id })),
       ...paidBackgrounds.map((b) => ({ kind: "background" as const, id: b.id })),
+      ...paidAvatars.map((a) => ({ kind: "avatar" as const, id: a.id })),
     ],
   },
   platinum: {
@@ -87,6 +89,7 @@ export const PROMO_CASES: Record<PromoCaseId, PromoCaseTier> = {
     pool: [
       ...paidFrames.map((f) => ({ kind: "frame" as const, id: f.id })),
       ...paidBackgrounds.map((b) => ({ kind: "background" as const, id: b.id })),
+      ...paidAvatars.map((a) => ({ kind: "avatar" as const, id: a.id })),
     ],
   },
 };
@@ -99,7 +102,14 @@ export function isPromoCaseId(value: string): value is PromoCaseId {
 
 /** Найти предмет магазина по виду и id (для превью награды). */
 export function findPromoItem(kind: PromoItemKind, id: string): ShopItem | undefined {
-  const list = kind === "frame" ? FRAMES : kind === "background" ? BACKGROUNDS : NICK_GRADIENTS;
+  const list =
+    kind === "frame"
+      ? FRAMES
+      : kind === "background"
+        ? BACKGROUNDS
+        : kind === "avatar"
+          ? AVATARS
+          : NICK_GRADIENTS;
   return list.find((item) => item.id === id);
 }
 

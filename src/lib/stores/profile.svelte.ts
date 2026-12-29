@@ -3,6 +3,7 @@
 // Хранится в localStorage до появления аккаунта на бэкенде fenixcraft.ru (net::api).
 
 import {
+  AVATARS,
   BACKGROUNDS,
   CLANS,
   FRAMES,
@@ -141,6 +142,8 @@ export const profile = $state({
   /** Активная вкладка страницы «Профиль». */
   tab: "design" as ProfileTab,
   frameId: "frame-basic",
+  /** Выбранная аватарка из каталога AVATARS. */
+  avatarId: "avatar-1",
   backgroundId: "bg-fields",
   gradientId: null as string | null,
   /** Скин: из каталога бэкенда, свой файл или с Ely.by. null — ещё не выбран. */
@@ -159,6 +162,7 @@ export const profile = $state({
   /** Сколько вещей ещё не открыто по редкостям. */
   rarityLeft: { ...INITIAL_RARITY_LEFT } as Record<CaseRarityKey, number>,
   ownedFrames: ["frame-basic"] as string[],
+  ownedAvatars: ["avatar-1"] as string[],
   ownedBackgrounds: ["bg-fields"] as string[],
   ownedGradients: [] as string[],
   friends: [] as Friend[],
@@ -433,10 +437,16 @@ export function deleteClan(clanId: string, actor: string, isAdmin = false): stri
 
 // --- Магазин, оформление, кейсы ---
 
-/** Купить предмет магазина за монеты (рамка/фон/градиент). Возвращает текст ошибки или null. */
-export function buyShopItem(kind: "frame" | "background" | "gradient", id: string, price: number, name: string): string | null {
+/** Купить предмет магазина за монеты (рамка/аватарка/фон/градиент). Возвращает текст ошибки или null. */
+export function buyShopItem(kind: "frame" | "avatar" | "background" | "gradient", id: string, price: number, name: string): string | null {
   const owned =
-    kind === "frame" ? profile.ownedFrames : kind === "background" ? profile.ownedBackgrounds : profile.ownedGradients;
+    kind === "frame"
+      ? profile.ownedFrames
+      : kind === "avatar"
+        ? profile.ownedAvatars
+        : kind === "background"
+          ? profile.ownedBackgrounds
+          : profile.ownedGradients;
   if (owned.includes(id)) return null;
   if (profile.coins < price) return `Не хватает монет: нужно ${price}, у вас ${profile.coins}`;
   profile.coins -= price;
@@ -449,6 +459,10 @@ export function equipFrame(id: string): void {
   profile.frameId = id;
 }
 
+export function equipAvatar(id: string): void {
+  profile.avatarId = id;
+}
+
 export function equipBackground(id: string): void {
   profile.backgroundId = id;
 }
@@ -457,9 +471,15 @@ export function equipGradient(id: string | null): void {
   profile.gradientId = id;
 }
 
-export function ownsItem(kind: "frame" | "background" | "gradient", id: string): boolean {
+export function ownsItem(kind: "frame" | "avatar" | "background" | "gradient", id: string): boolean {
   const owned =
-    kind === "frame" ? profile.ownedFrames : kind === "background" ? profile.ownedBackgrounds : profile.ownedGradients;
+    kind === "frame"
+      ? profile.ownedFrames
+      : kind === "avatar"
+        ? profile.ownedAvatars
+        : kind === "background"
+          ? profile.ownedBackgrounds
+          : profile.ownedGradients;
   return owned.includes(id);
 }
 
@@ -491,7 +511,7 @@ export function openCase(def: CaseDef): OpenCaseResult {
 // --- Кейсы за промокоды (5 уровней) ---
 
 export type PromoReward =
-  | { kind: "item"; itemKind: PromoItemKind; itemId: string; itemName: string; itemStyle: string }
+  | { kind: "item"; itemKind: PromoItemKind; itemId: string; itemName: string; itemStyle: string; itemImage?: string }
   | { kind: "coins"; amount: number };
 
 export interface PromoOpenResult {
@@ -519,6 +539,7 @@ export function openPromoCase(redeem: PromoRedeemInfo): { ok: true; result: Prom
     const item = findPromoItem(pick.kind, pick.id);
     if (!item) return { ok: false, error: "Награда кейса не найдена в каталоге" };
     if (pick.kind === "frame") profile.ownedFrames.push(pick.id);
+    else if (pick.kind === "avatar") profile.ownedAvatars.push(pick.id);
     else if (pick.kind === "background") profile.ownedBackgrounds.push(pick.id);
     else profile.ownedGradients.push(pick.id);
     reward = {
@@ -527,6 +548,7 @@ export function openPromoCase(redeem: PromoRedeemInfo): { ok: true; result: Prom
       itemId: pick.id,
       itemName: item.name,
       itemStyle: item.style,
+      itemImage: item.image,
     };
   } else {
     const amount = def.fallbackCoins;
@@ -592,6 +614,7 @@ export interface MysteryCaseReward {
   itemId?: string;
   itemName?: string;
   itemStyle?: string;
+  itemImage?: string;
   coins: number;
   free: boolean;
 }
@@ -651,6 +674,9 @@ export function openMysteryCase(free: boolean): OpenMysteryResult {
 
   const candidates: Array<{ kind: PromoItemKind; id: string }> = [];
   for (const item of FRAMES) if (item.price > 0 && !ownsItem("frame", item.id)) candidates.push({ kind: "frame", id: item.id });
+  for (const item of AVATARS) {
+    if (item.price > 0 && !ownsItem("avatar", item.id)) candidates.push({ kind: "avatar", id: item.id });
+  }
   for (const item of BACKGROUNDS) {
     if (item.price > 0 && !ownsItem("background", item.id)) candidates.push({ kind: "background", id: item.id });
   }
@@ -662,6 +688,7 @@ export function openMysteryCase(free: boolean): OpenMysteryResult {
     const item = findPromoItem(pick.kind, pick.id);
     if (!item) return { ok: false, error: "Награда кейса не найдена в каталоге" };
     if (pick.kind === "frame") profile.ownedFrames.push(pick.id);
+    else if (pick.kind === "avatar") profile.ownedAvatars.push(pick.id);
     else if (pick.kind === "background") profile.ownedBackgrounds.push(pick.id);
     else profile.ownedGradients.push(pick.id);
     reward = {
@@ -672,6 +699,7 @@ export function openMysteryCase(free: boolean): OpenMysteryResult {
       itemId: pick.id,
       itemName: item.name,
       itemStyle: item.style,
+      itemImage: item.image,
       coins: 0,
       free,
     };
@@ -730,6 +758,7 @@ interface PersistedProfile {
   lastClaimDate: string | null;
   streakShields: number;
   frameId: string;
+  avatarId: string;
   backgroundId: string;
   gradientId: string | null;
   skinSource: SkinSource | null;
@@ -742,6 +771,7 @@ interface PersistedProfile {
   casesDay: string | null;
   rarityLeft: Record<CaseRarityKey, number>;
   ownedFrames: string[];
+  ownedAvatars: string[];
   ownedBackgrounds: string[];
   ownedGradients: string[];
   friends: Friend[];
@@ -765,6 +795,7 @@ function persistedSnapshot(): PersistedProfile {
     lastClaimDate: profile.lastClaimDate,
     streakShields: profile.streakShields,
     frameId: profile.frameId,
+    avatarId: profile.avatarId,
     backgroundId: profile.backgroundId,
     gradientId: profile.gradientId,
     skinSource: profile.skinSource,
@@ -777,6 +808,7 @@ function persistedSnapshot(): PersistedProfile {
     casesDay: profile.casesDay,
     rarityLeft: { ...profile.rarityLeft },
     ownedFrames: [...profile.ownedFrames],
+    ownedAvatars: [...profile.ownedAvatars],
     ownedBackgrounds: [...profile.ownedBackgrounds],
     ownedGradients: [...profile.ownedGradients],
     friends: profile.friends.map((f) => ({ ...f })),
@@ -820,6 +852,7 @@ function loadPersistedProfile(): void {
       profile.streakShields = Math.min(MAX_STREAK_SHIELDS, Math.max(0, Math.floor(saved.streakShields)));
     }
     if (typeof saved.frameId === "string") profile.frameId = saved.frameId;
+    if (typeof saved.avatarId === "string") profile.avatarId = saved.avatarId;
     if (typeof saved.backgroundId === "string") profile.backgroundId = saved.backgroundId;
     if (saved.gradientId === null || typeof saved.gradientId === "string") profile.gradientId = saved.gradientId;
     if (saved.skinSource === "catalog" || saved.skinSource === "custom" || saved.skinSource === "ely") {
@@ -855,6 +888,7 @@ function loadPersistedProfile(): void {
       profile.rarityLeft = left;
     }
     profile.ownedFrames = asStringArray(saved.ownedFrames, profile.ownedFrames);
+    profile.ownedAvatars = asStringArray(saved.ownedAvatars, profile.ownedAvatars);
     profile.ownedBackgrounds = asStringArray(saved.ownedBackgrounds, profile.ownedBackgrounds);
     profile.ownedGradients = asStringArray(saved.ownedGradients, profile.ownedGradients);
     if (Array.isArray(saved.friends)) {

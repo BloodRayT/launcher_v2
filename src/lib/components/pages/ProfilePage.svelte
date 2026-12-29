@@ -1,9 +1,11 @@
 <script lang="ts">
   // Раздел «Профиль»: оформление, кейсы за игру, магазин за FT coins и скин.
   // Скин/плащ: каталог с бэкенда (list_cosmetics), свой PNG, Ely.by (fetch_ely_skin).
+  // Промокоды: promocodes.yaml (Rust redeem_promo / встроенная копия в браузере).
   import { onMount } from "svelte";
   import { invoke, isTauri } from "@tauri-apps/api/core";
   import {
+    AVATARS,
     BACKGROUNDS,
     FRAMES,
     NICK_GRADIENTS,
@@ -26,6 +28,7 @@
     MAX_FREE_CASES_PER_DAY,
     advanceCaseProgress,
     buyShopItem,
+    equipAvatar,
     equipBackground,
     equipCatalogSkin,
     equipCustomSkin,
@@ -33,16 +36,19 @@
     equipFrame,
     equipGradient,
     openMysteryCase,
+    openPromoCase,
     ownsItem,
     profile,
     refreshCaseDay,
     setCloak,
     type MysteryCaseReward,
     type ProfileTab,
+    type PromoOpenResult,
   } from "#lib/stores/profile.svelte.ts";
   import { errorText, openExternal } from "#lib/utils/platform.ts";
+  import { redeemPromo } from "#lib/utils/promo.ts";
 
-  type ItemKind = "frame" | "background" | "gradient";
+  type ItemKind = "frame" | "avatar" | "background" | "gradient";
   type ShopEntry = { kind: ItemKind; item: ShopItem; owned: boolean; active: boolean };
 
   interface ElySkinResponse {
@@ -58,6 +64,13 @@
   let itemModal = $state<{ kind: ItemKind; item: ShopItem } | null>(null);
   let caseReward = $state<MysteryCaseReward | null>(null);
 
+  // --- Промокоды ---
+  let promoOpen = $state(false);
+  let promoCode = $state("");
+  let promoError = $state<string | null>(null);
+  let promoBusy = $state(false);
+  let promoResult = $state<PromoOpenResult | null>(null);
+
   // --- Скин ---
   let catalog = $state<CosmeticsCatalog>(BUNDLED_COSMETICS);
   let catalogNote = $state<string | null>(null);
@@ -70,6 +83,7 @@
   const nick = $derived(launch.accountMode === "ely" ? launch.elyNick : launch.offlineNick);
   const letter = $derived((nick.trim()[0] ?? "F").toUpperCase());
   const frame = $derived(FRAMES.find((f) => f.id === profile.frameId) ?? FRAMES[0]);
+  const avatar = $derived(AVATARS.find((a) => a.id === profile.avatarId) ?? AVATARS[0]);
   const background = $derived(BACKGROUNDS.find((b) => b.id === profile.backgroundId) ?? BACKGROUNDS[0]);
   const gradient = $derived(
     profile.gradientId ? (NICK_GRADIENTS.find((g) => g.id === profile.gradientId) ?? null) : null,
@@ -89,6 +103,13 @@
       item,
       owned: ownsItem("frame", item.id),
       active: profile.frameId === item.id,
+    })),
+  );
+  const avatarItems = $derived(
+    AVATARS.map((item) => ({
+      item,
+      owned: ownsItem("avatar", item.id),
+      active: profile.avatarId === item.id,
     })),
   );
   const backgroundItems = $derived(
@@ -118,13 +139,16 @@
           active:
             kind === "frame"
               ? profile.frameId === item.id
-              : kind === "background"
-                ? profile.backgroundId === item.id
-                : profile.gradientId === item.id,
+              : kind === "avatar"
+                ? profile.avatarId === item.id
+                : kind === "background"
+                  ? profile.backgroundId === item.id
+                  : profile.gradientId === item.id,
         }));
     return [
       { id: "frame", title: "Анимированные рамки", note: "только за FT coins", entries: build("frame", FRAMES) },
-      { id: "background", title: "Анимированные фоны", note: "только за FT coins", entries: build("background", BACKGROUNDS) },
+      { id: "avatar", title: "Аватарки", note: "только за FT coins", entries: build("avatar", AVATARS) },
+      { id: "background", title: "Фоны профиля", note: "только за FT coins", entries: build("background", BACKGROUNDS) },
       { id: "gradient", title: "Градиенты ника", note: "только за FT coins", entries: build("gradient", NICK_GRADIENTS) },
     ];
   });
@@ -191,6 +215,7 @@
 
   function isEquipped(kind: ItemKind, id: string): boolean {
     if (kind === "frame") return profile.frameId === id;
+    if (kind === "avatar") return profile.avatarId === id;
     if (kind === "background") return profile.backgroundId === id;
     return profile.gradientId === id;
   }
@@ -205,6 +230,7 @@
       }
     }
     if (kind === "frame") equipFrame(item.id);
+    else if (kind === "avatar") equipAvatar(item.id);
     else if (kind === "background") equipBackground(item.id);
     else equipGradient(item.id);
     notice = { kind: "ok", text: `Надето: ${item.name}` };
@@ -366,8 +392,51 @@
     }
   }
 
+  // --- Промокоды ---
+  function openPromo() {
+    promoOpen = true;
+    promoCode = "";
+    promoError = null;
+    promoResult = null;
+  }
+
+  function closePromo() {
+    if (promoBusy) return;
+    promoOpen = false;
+    promoResult = null;
+    promoError = null;
+  }
+
+  async function submitPromo() {
+    if (promoBusy) return;
+    promoError = null;
+    promoBusy = true;
+    try {
+      const res = await redeemPromo(promoCode);
+      if (!res.ok) {
+        promoError = res.error;
+        return;
+      }
+      const opened = openPromoCase(res.redeem);
+      if (!opened.ok) {
+        promoError = opened.error;
+        return;
+      }
+      promoResult = opened.result;
+      promoCode = "";
+    } catch (err) {
+      promoError = errorText(err, "Не удалось проверить промокод");
+    } finally {
+      promoBusy = false;
+    }
+  }
+
   function onKeyDown(event: KeyboardEvent) {
     if (event.key !== "Escape") return;
+    if (promoOpen) {
+      closePromo();
+      return;
+    }
     if (itemModal) {
       itemModal = null;
       return;
@@ -400,10 +469,14 @@
   <div class="mb-4 flex shrink-0 flex-wrap items-center gap-4">
     <div class="flex min-w-0 items-center gap-3">
       <span class="inline-block shrink-0 rounded-full p-1" style="background-image: {frame.style}">
-        <span
-          class="font-display grid h-11 w-11 place-items-center rounded-full bg-coal-800 text-lg font-extrabold text-white"
-          >{letter}</span
-        >
+        {#if avatar.image}
+          <img src={avatar.image} alt="Аватар" class="h-11 w-11 rounded-full [image-rendering:pixelated]" />
+        {:else}
+          <span
+            class="font-display grid h-11 w-11 place-items-center rounded-full bg-coal-800 text-lg font-extrabold text-white"
+            >{letter}</span
+          >
+        {/if}
       </span>
       <div class="min-w-0">
         <h1
@@ -427,6 +500,15 @@
     </div>
 
     <!-- Баланс FT coins — только в TopNav; здесь дубликата нет -->
+    <div class="ml-auto flex shrink-0 items-center gap-2">
+      <button
+        type="button"
+        onclick={openPromo}
+        class="rounded-xl border border-white/10 bg-coal-800 px-4 py-2 text-sm font-semibold text-sand-100 transition-colors hover:border-ember-400/50 hover:bg-coal-700"
+      >
+        Промокод
+      </button>
+    </div>
   </div>
 
   {#if notice}
@@ -445,13 +527,25 @@
       <div class="grid grid-cols-[minmax(280px,340px)_1fr] gap-5 pb-2">
         <!-- Превью профиля -->
         <div class="glass overflow-hidden rounded-2xl">
-          <div class="h-28 w-full" style="background-image: {background.style}"></div>
+          {#if background.image}
+            <div class="h-28 w-full bg-cover bg-center" style="background-image: url('{background.image}')"></div>
+          {:else}
+            <div class="h-28 w-full" style="background-image: {background.style}"></div>
+          {/if}
           <div class="px-5 pb-5">
             <div class="-mt-10 mb-3 inline-block rounded-full p-1" style="background-image: {frame.style}; box-shadow: 0 0 22px rgb(244 89 10 / 0.3)">
-              <span
-                class="font-display grid h-20 w-20 place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-white"
-                >{letter}</span
-              >
+              {#if avatar.image}
+                <img
+                  src={avatar.image}
+                  alt="Аватар"
+                  class="h-20 w-20 rounded-full bg-coal-800 [image-rendering:pixelated]"
+                />
+              {:else}
+                <span
+                  class="font-display grid h-20 w-20 place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-white"
+                  >{letter}</span
+                >
+              {/if}
             </div>
             <div
               class="truncate text-xl font-extrabold {gradient ? 'bg-clip-text text-transparent' : 'text-sand-50'}"
@@ -493,10 +587,59 @@
                   title={entry.owned ? `Надеть: ${entry.item.name}` : `Купить за ${entry.item.price} FT coins`}
                 >
                   <span class="mx-auto block h-10 w-10 rounded-full p-0.5" style="background-image: {entry.item.style}">
-                    <span
-                      class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-[11px] font-bold text-sand-200"
-                      >{letter}</span
-                    >
+                    {#if avatar.image}
+                      <img
+                        src={avatar.image}
+                        alt=""
+                        class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated]"
+                      />
+                    {:else}
+                      <span
+                        class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-[11px] font-bold text-sand-200"
+                        >{letter}</span
+                      >
+                    {/if}
+                  </span>
+                  <span class="mt-1.5 block truncate text-[11px] font-semibold text-sand-100">{entry.item.name}</span>
+                  <span
+                    class="block text-[10px] {entry.active
+                      ? 'text-ember-300'
+                      : entry.owned
+                        ? 'text-sand-500'
+                        : 'text-amber-400'}">{entry.active ? "Надето" : entry.owned ? "Есть" : `${entry.item.price} FT`}</span
+                  >
+                </button>
+              {/each}
+            </div>
+          </div>
+
+          <div class="glass rounded-2xl p-4">
+            <h2 class="mb-2.5 text-sm font-bold text-sand-50">Аватарки</h2>
+            <div class="grid grid-cols-5 gap-2">
+              {#each avatarItems as entry (entry.item.id)}
+                <button
+                  type="button"
+                  onclick={() => tryEquip("avatar", entry.item)}
+                  class="rounded-xl border p-2 text-center transition-colors {entry.active
+                    ? 'border-ember-400/70 bg-ember-500/10'
+                    : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
+                  title={entry.owned ? `Надеть: ${entry.item.name}` : `Купить за ${entry.item.price} FT coins`}
+                >
+                  <span class="mx-auto block h-12 w-12 rounded-full p-0.5" style="background-image: {entry.item.style}">
+                    {#if entry.item.image}
+                      <img
+                        src={entry.item.image}
+                        alt="Аватарка «{entry.item.name}»"
+                        class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated] {entry.owned
+                          ? ''
+                          : 'opacity-60'}"
+                      />
+                    {:else}
+                      <span
+                        class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-[11px] font-bold text-sand-200"
+                        >{letter}</span
+                      >
+                    {/if}
                   </span>
                   <span class="mt-1.5 block truncate text-[11px] font-semibold text-sand-100">{entry.item.name}</span>
                   <span
@@ -523,7 +666,14 @@
                     : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
                   title={entry.owned ? `Надеть: ${entry.item.name}` : `Купить за ${entry.item.price} FT coins`}
                 >
-                  <span class="block h-12 w-full rounded-lg" style="background-image: {entry.item.style}"></span>
+                  {#if entry.item.image}
+                    <span
+                      class="block h-12 w-full rounded-lg bg-cover bg-center"
+                      style="background-image: url('{entry.item.image}')"
+                    ></span>
+                  {:else}
+                    <span class="block h-12 w-full rounded-lg" style="background-image: {entry.item.style}"></span>
+                  {/if}
                   <span class="mt-1.5 flex items-center justify-between gap-1 px-0.5">
                     <span class="truncate text-[11px] font-semibold text-sand-100">{entry.item.name}</span>
                     <span
@@ -728,14 +878,37 @@
                   {#if entry.kind === "frame"}
                     <div class="grid h-24 w-full place-items-center rounded-xl bg-coal-800/60">
                       <span class="block h-16 w-16 rounded-full p-1" style="background-image: {entry.item.style}">
-                        <span
-                          class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-lg font-extrabold text-sand-100"
-                          >{letter}</span
-                        >
+                        {#if avatar.image}
+                          <img
+                            src={avatar.image}
+                            alt=""
+                            class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated]"
+                          />
+                        {:else}
+                          <span
+                            class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-lg font-extrabold text-sand-100"
+                            >{letter}</span
+                          >
+                        {/if}
                       </span>
                     </div>
+                  {:else if entry.kind === "avatar"}
+                    <div class="grid h-24 w-full place-items-center rounded-xl bg-coal-800/60">
+                      <img
+                        src={entry.item.image}
+                        alt="Аватарка «{entry.item.name}»"
+                        class="h-16 w-16 rounded-full object-cover [image-rendering:pixelated]"
+                      />
+                    </div>
                   {:else if entry.kind === "background"}
-                    <div class="h-24 w-full rounded-xl" style="background-image: {entry.item.style}"></div>
+                    {#if entry.item.image}
+                      <div
+                        class="h-24 w-full rounded-xl bg-cover bg-center"
+                        style="background-image: url('{entry.item.image}')"
+                      ></div>
+                    {:else}
+                      <div class="h-24 w-full rounded-xl" style="background-image: {entry.item.style}"></div>
+                    {/if}
                   {:else}
                     <div class="grid h-24 w-full place-items-center rounded-xl bg-coal-800/60 px-2">
                       <span
@@ -1007,12 +1180,33 @@
       <div class="mt-4 grid min-h-[170px] place-items-center rounded-2xl bg-coal-900/50 p-4">
         {#if itemModal.kind === "frame"}
           <span class="block h-32 w-32 rounded-full p-2" style="background-image: {itemModal.item.style}">
-            <span class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-sand-100">
-              {letter}
-            </span>
+            {#if avatar.image}
+              <img
+                src={avatar.image}
+                alt=""
+                class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated]"
+              />
+            {:else}
+              <span class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-sand-100">
+                {letter}
+              </span>
+            {/if}
           </span>
+        {:else if itemModal.kind === "avatar"}
+          <img
+            src={itemModal.item.image}
+            alt="Аватарка «{itemModal.item.name}»"
+            class="h-32 w-32 rounded-full object-cover [image-rendering:pixelated]"
+          />
         {:else if itemModal.kind === "background"}
-          <div class="h-32 w-full max-w-[300px] rounded-xl" style="background-image: {itemModal.item.style}"></div>
+          {#if itemModal.item.image}
+            <div
+              class="h-32 w-full max-w-[300px] rounded-xl bg-cover bg-center"
+              style="background-image: url('{itemModal.item.image}')"
+            ></div>
+          {:else}
+            <div class="h-32 w-full max-w-[300px] rounded-xl" style="background-image: {itemModal.item.style}"></div>
+          {/if}
         {:else}
           <span
             class="block max-w-full truncate bg-clip-text text-3xl font-extrabold text-transparent"
@@ -1100,12 +1294,39 @@
       <div class="mt-4 grid min-h-[170px] place-items-center rounded-2xl bg-coal-900/50 p-4">
         {#if caseReward.itemKind === "frame"}
           <span class="block h-32 w-32 rounded-full p-2" style="background-image: {caseReward.itemStyle}">
-            <span class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-sand-100">
+            {#if avatar.image}
+              <img
+                src={avatar.image}
+                alt=""
+                class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated]"
+              />
+            {:else}
+              <span class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-sand-100">
+                {letter}
+              </span>
+            {/if}
+          </span>
+        {:else if caseReward.itemKind === "avatar"}
+          {#if caseReward.itemImage}
+            <img
+              src={caseReward.itemImage}
+              alt="Аватарка «{caseReward.itemName}»"
+              class="h-32 w-32 rounded-full object-cover [image-rendering:pixelated]"
+            />
+          {:else}
+            <span class="grid h-32 w-32 place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-sand-100">
               {letter}
             </span>
-          </span>
+          {/if}
         {:else if caseReward.itemKind === "background"}
-          <div class="h-32 w-full max-w-[300px] rounded-xl" style="background-image: {caseReward.itemStyle}"></div>
+          {#if caseReward.itemImage}
+            <div
+              class="h-32 w-full max-w-[300px] rounded-xl bg-cover bg-center"
+              style="background-image: url('{caseReward.itemImage}')"
+            ></div>
+          {:else}
+            <div class="h-32 w-full max-w-[300px] rounded-xl" style="background-image: {caseReward.itemStyle}"></div>
+          {/if}
         {:else if caseReward.itemKind === "gradient"}
           <span
             class="block max-w-full truncate bg-clip-text text-3xl font-extrabold text-transparent"
@@ -1128,6 +1349,149 @@
       >
         Забрать
       </button>
+    </div>
+  </div>
+{/if}
+
+<!-- Модалка промокода (06.jpg) и открытия кейса по промокоду -->
+{#if promoOpen}
+  <div
+    class="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+    role="presentation"
+    onclick={(event) => {
+      if (event.target === event.currentTarget) closePromo();
+    }}
+  >
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="promo-title"
+      class="glass w-full max-w-[470px] rounded-2xl p-6 shadow-2xl"
+    >
+      {#if promoResult}
+        <div class="text-center">
+          <p class="text-[11px] font-bold tracking-[0.18em] text-amber-300 uppercase">
+            Промокод {promoResult.code} · {promoResult.tierLabel} кейс
+          </p>
+          <h2 id="promo-title" class="mt-1 text-2xl font-extrabold text-sand-50">Кейс открыт!</h2>
+
+          <div
+            class="mx-auto mt-4 grid min-h-[170px] w-full place-items-center rounded-2xl p-4"
+            style="background-image: {promoResult.tierStyle}; "
+          >
+            <div class="grid min-h-[150px] w-full place-items-center rounded-xl bg-coal-950/65 p-4">
+              {#if promoResult.reward.kind === "item"}
+                {#if promoResult.reward.itemKind === "frame"}
+                  <span class="block h-28 w-28 rounded-full p-1.5" style="background-image: {promoResult.reward.itemStyle}">
+                    {#if avatar.image}
+                      <img
+                        src={avatar.image}
+                        alt=""
+                        class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated]"
+                      />
+                    {:else}
+                      <span class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-2xl font-extrabold text-sand-100">
+                        {letter}
+                      </span>
+                    {/if}
+                  </span>
+                {:else if promoResult.reward.itemKind === "avatar"}
+                  {#if promoResult.reward.itemImage}
+                    <img
+                      src={promoResult.reward.itemImage}
+                      alt="Аватарка «{promoResult.reward.itemName}»"
+                      class="h-28 w-28 rounded-full object-cover [image-rendering:pixelated]"
+                    />
+                  {:else}
+                    <span class="grid h-28 w-28 place-items-center rounded-full bg-coal-800 text-2xl font-extrabold text-sand-100">
+                      {letter}
+                    </span>
+                  {/if}
+                {:else if promoResult.reward.itemKind === "background"}
+                  {#if promoResult.reward.itemImage}
+                    <div
+                      class="h-28 w-full max-w-[280px] rounded-xl bg-cover bg-center"
+                      style="background-image: url('{promoResult.reward.itemImage}')"
+                    ></div>
+                  {:else}
+                    <div class="h-28 w-full max-w-[280px] rounded-xl" style="background-image: {promoResult.reward.itemStyle}"></div>
+                  {/if}
+                {:else}
+                  <span
+                    class="block max-w-full truncate bg-clip-text text-3xl font-extrabold text-transparent"
+                    style="background-image: {promoResult.reward.itemStyle}">{nick}</span
+                  >
+                {/if}
+              {:else}
+                <span class="text-3xl font-black text-amber-300">+{promoResult.reward.amount} FT coins</span>
+              {/if}
+            </div>
+          </div>
+
+          <p class="mt-4 text-base font-bold text-sand-50">
+            {promoResult.caseName}{#if promoResult.reward.kind === "item"}: «{promoResult.reward.itemName}»{:else}: {promoResult.reward.amount} FT coins{/if}
+          </p>
+          {#if promoResult.bonusCoins > 0}
+            <p class="mt-1 text-xs font-semibold text-amber-300">+ {promoResult.bonusCoins} бонусных FT coins</p>
+          {/if}
+          {#if promoResult.description}
+            <p class="mt-1 text-[11px] text-sand-500">{promoResult.description}</p>
+          {/if}
+          <p class="mt-1 text-[11px] text-sand-500">
+            Кейс «{promoResult.caseName}» ({promoResult.tierLabel.toLowerCase()}) — награда уже на балансе.
+          </p>
+
+          <button
+            type="button"
+            onclick={closePromo}
+            class="mt-4 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-6 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105"
+          >
+            Забрать
+          </button>
+        </div>
+      {:else}
+        <h2 id="promo-title" class="text-sm font-extrabold tracking-wider text-sand-50 uppercase">Промокод</h2>
+        <form
+          class="mt-3"
+          onsubmit={(event) => {
+            event.preventDefault();
+            void submitPromo();
+          }}
+        >
+          <input
+            bind:value={promoCode}
+            placeholder="ВВЕДИТЕ ПРОМОКОД"
+            aria-label="Промокод"
+            autocomplete="off"
+            class="glass-input w-full rounded-xl px-4 py-3.5 text-sm tracking-wide text-sand-50 uppercase placeholder:text-sand-500/60"
+          />
+          {#if promoError}
+            <p class="mt-2 rounded-lg border border-offline/30 bg-offline/10 px-3 py-2 text-xs text-offline" role="alert">
+              {promoError}
+            </p>
+          {/if}
+          <div class="mt-3 flex items-center gap-2.5">
+            <button
+              type="submit"
+              disabled={promoBusy}
+              class="rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105 disabled:cursor-progress disabled:opacity-60"
+            >
+              {promoBusy ? "Проверяем…" : "Получить"}
+            </button>
+            <button
+              type="button"
+              onclick={closePromo}
+              disabled={promoBusy}
+              class="rounded-xl bg-coal-800 px-5 py-2.5 text-sm font-bold text-sand-100 transition-colors hover:bg-coal-700 disabled:opacity-60"
+            >
+              Отмена
+            </button>
+          </div>
+          <p class="mt-3 text-[11px] leading-relaxed text-sand-500">
+            Промокод открывает один кейс от простого до платинового. Список кодов — в promocodes.yaml.
+          </p>
+        </form>
+      {/if}
     </div>
   </div>
 {/if}

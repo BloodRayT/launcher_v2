@@ -10,6 +10,7 @@
   import { profile } from "#lib/stores/profile.svelte.ts";
   import { openExternal } from "#lib/utils/platform.ts";
   import { SOCIAL_LINKS, SITE_URL } from "#lib/data/social.ts";
+  import { AVATARS } from "#lib/data/catalog.ts";
 
   const tabs: Array<{ id: Section; label: string }> = [
     { id: "play", label: "Играть" },
@@ -25,6 +26,7 @@
 
   const nick = $derived(launch.accountMode === "ely" ? launch.elyNick : launch.offlineNick);
   const avatarLetter = $derived((nick.trim()[0] ?? "F").toUpperCase());
+  const avatar = $derived(AVATARS.find((a) => a.id === profile.avatarId) ?? AVATARS[0]);
   const iconBtn = "grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors";
 
   function toggleSocial() {
@@ -243,10 +245,14 @@
       ? 'ring-1 ring-ember-400/70'
       : ''}"
   >
-    <span
-      class="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-ember-400 to-ember-600 text-xs font-bold text-white"
-      >{avatarLetter}</span
-    >
+    {#if avatar.image}
+      <img src={avatar.image} alt="" class="h-7 w-7 rounded-full [image-rendering:pixelated]" />
+    {:else}
+      <span
+        class="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-ember-400 to-ember-600 text-xs font-bold text-white"
+        >{avatarLetter}</span
+      >
+    {/if}
     <span class="max-w-[110px] truncate text-sm font-semibold text-sand-50">{nick}</span>
     {#if launch.accountMode === "offline"}
       <span class="rounded bg-coal-600 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-sand-300 uppercase">офлайн</span>

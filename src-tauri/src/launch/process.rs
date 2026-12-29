@@ -72,6 +72,8 @@ pub struct LaunchOptions {
     pub width: u32,
     pub height: u32,
     pub fullscreen: bool,
+    /// Адрес быстрого входа на сервер (host или host:port); None — одиночная игра.
+    pub server: Option<String>,
 }
 
 /// UUID офлайн-игры по нику: MD5("OfflinePlayer:<nick>") с версией 3.
@@ -171,6 +173,17 @@ pub fn classpath_entries(opts: &LaunchOptions) -> Vec<String> {
     entries
 }
 
+/// Быстрый вход на сервер (--quickPlayMultiplayer) появился в Minecraft 1.20;
+/// версии 26.x и новее его тоже поддерживают.
+pub fn supports_quick_play(version: &str) -> bool {
+    let mut parts = version.split('.').map(|part| part.trim().parse::<u32>().unwrap_or(0));
+    match (parts.next(), parts.next()) {
+        (Some(1), Some(minor)) => minor >= 20,
+        (Some(major), _) => major > 1,
+        _ => false,
+    }
+}
+
 /// Собрать полные аргументы java (без самого exe).
 pub fn build_args(opts: &LaunchOptions) -> Vec<String> {
     let features = default_features();
@@ -245,8 +258,19 @@ pub fn build_args(opts: &LaunchOptions) -> Vec<String> {
         }
     }
 
-    // Поддержка запуска прямо на сервере: аккуратно добавляем --quickPlayMultiplayer,
-    // если версия это умеет и передан адрес (передаётся через extra в game_args ниже).
+    // Быстрый вход на сервер: --quickPlayMultiplayer поддерживается MC 1.20+ и 26.x.
+    // Адрес передаёт UI (сервер выбранной сборки); пустой адрес — одиночная игра.
+    if let Some(host) = opts.server.as_deref().map(str::trim).filter(|host| !host.is_empty()) {
+        if supports_quick_play(&opts.root_id) {
+            let target = if host.contains(':') {
+                host.to_string()
+            } else {
+                format!("{host}:25565")
+            };
+            args.push("--quickPlayMultiplayer".into());
+            args.push(target);
+        }
+    }
     args
 }
 
@@ -396,5 +420,17 @@ mod tests {
     fn jvm_args_split_respects_quotes() {
         let args = split_jvm_args("-Xmx4G -Dfoo=\"a b\" -XX:+UseG1GC");
         assert_eq!(args, vec!["-Xmx4G", "-Dfoo=a b", "-XX:+UseG1GC"]);
+    }
+
+    #[test]
+    fn quick_play_support_matches_minecraft_versions() {
+        assert!(supports_quick_play("1.20"));
+        assert!(supports_quick_play("1.20.1"));
+        assert!(supports_quick_play("1.21.1"));
+        assert!(supports_quick_play("26.2"));
+        assert!(!supports_quick_play("1.19.4"));
+        assert!(!supports_quick_play("1.12.2"));
+        assert!(!supports_quick_play(""));
+        assert!(!supports_quick_play("latest"));
     }
 }

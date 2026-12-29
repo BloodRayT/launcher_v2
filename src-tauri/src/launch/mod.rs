@@ -74,9 +74,14 @@ pub async fn launch_profile(
     download: State<'_, Arc<crate::net::download::DownloadState>>,
     profile_id: String,
     account_id: String,
+    // Адрес быстрого входа на сервер (сервер выбранной сборки); None — одиночная игра.
+    server: Option<String>,
 ) -> Result<(), String> {
     let profile_id = profile_id.trim().to_string();
     let account_id = account_id.trim().to_string();
+    let server = server
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
     let fail = |message: String| -> Result<(), String> {
         emit(&app, LaunchStatus::Error, 0, &message);
         Err(message)
@@ -270,6 +275,7 @@ pub async fn launch_profile(
         width: config.window_width,
         height: config.window_height,
         fullscreen: config.fullscreen,
+        server,
     };
 
     emit(&app, LaunchStatus::Launching, 94, format!("Запуск {}…", profile.name));

@@ -98,6 +98,8 @@ export const launch = $state({
   error: null as string | null,
   buildId: BUILDS[0].id,
   serverId: SERVERS[0].id,
+  /** Режим запуска: на сервере выбранной сборки или одиночная игра. */
+  playMode: "build" as "build" | "solo",
   jvmArgs: DEFAULT_JVM_ARGS,
   accountMode: "ely" as AccountMode,
   elyNick: "BloodRayT",
@@ -110,6 +112,23 @@ export function currentBuild(): LaunchBuild {
 
 export function currentServer(): LaunchServer {
   return SERVERS.find((s) => s.id === launch.serverId) ?? SERVERS[0];
+}
+
+/**
+ * Адрес сервера выбранной сборки для быстрого входа при запуске.
+ * Официальные сборки имеют явное соответствие; для сборок Modrinth и других
+ * сервер определяется по версии Minecraft (26.x → play2.fenixcraft.ru).
+ */
+export function serverForBuild(buildId: string): string {
+  const mapped = DEFAULT_SERVER_FOR_BUILD[buildId];
+  if (mapped) {
+    const found = SERVERS.find((s) => s.id === mapped);
+    if (found) return found.address;
+  }
+  const build = BUILDS.find((b) => b.id === buildId);
+  const mc = build?.minecraft?.trim() || mcVersionOf(buildId);
+  if (mc.startsWith("26.")) return "play2.fenixcraft.ru";
+  return "play.fenixcraft.ru";
 }
 
 export function isLaunchBusy(): boolean {
@@ -333,7 +352,12 @@ export async function startLaunch(): Promise<void> {
 
   const profileId = launch.buildId;
   const accountId = activeAccountId();
-  journalInfo("launch", `Запуск профиля ${profileId} (аккаунт ${accountId})`);
+  // Сервер сборки для быстрого входа; «одиночная игра» — без подключения.
+  const server = launch.playMode === "solo" ? "" : serverForBuild(launch.buildId);
+  journalInfo(
+    "launch",
+    `Запуск профиля ${profileId} (аккаунт ${accountId}${server ? `, сервер ${server}` : ", одиночная игра"})`,
+  );
 
   launch.status = "preparing";
   launch.progress = 0;
@@ -346,7 +370,7 @@ export async function startLaunch(): Promise<void> {
   }
 
   try {
-    await invoke("launch_profile", { profileId, accountId });
+    await invoke("launch_profile", { profileId, accountId, server: server || null });
   } catch (err) {
     // Если Rust уже прислал событие с ошибкой, текст уже в сторе.
     if (storeHasError()) return;

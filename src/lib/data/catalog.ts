@@ -154,9 +154,25 @@ export interface ShopItem {
   id: string;
   name: string;
   price: number;
-  /** CSS-фон для превью (рамка/фон). */
+  /** CSS-фон для превью (рамка/фон); используется, когда нет картинки. */
   style: string;
+  /** Путь к картинке (аватарка/фон профиля) в static/img. */
+  image?: string;
 }
+
+// Аватарки профиля: пиксель-портреты из assets/avatar (лежат в static/img/avatars).
+export const AVATARS: ShopItem[] = [
+  { id: "avatar-1", name: "Исследователь", price: 0, style: "linear-gradient(135deg,#f59e0b,#b45309)", image: "/img/avatars/1.webp" },
+  { id: "avatar-2", name: "Фермерка", price: 1500, style: "linear-gradient(135deg,#14b8a6,#0f766e)", image: "/img/avatars/2.webp" },
+  { id: "avatar-3", name: "Рыцарь", price: 1500, style: "linear-gradient(135deg,#3b82f6,#1e3a8a)", image: "/img/avatars/3.webp" },
+  { id: "avatar-4", name: "Робот", price: 1500, style: "linear-gradient(135deg,#8b5cf6,#4c1d95)", image: "/img/avatars/4.webp" },
+  { id: "avatar-5", name: "Кот", price: 1500, style: "linear-gradient(135deg,#be123c,#881337)", image: "/img/avatars/5.webp" },
+  { id: "avatar-6", name: "Волк", price: 1500, style: "linear-gradient(135deg,#65a30d,#3f6212)", image: "/img/avatars/6.webp" },
+  { id: "avatar-7", name: "Ледяной куб", price: 1500, style: "linear-gradient(135deg,#38bdf8,#1e40af)", image: "/img/avatars/7.webp" },
+  { id: "avatar-8", name: "Призрак", price: 1500, style: "linear-gradient(135deg,#a78bfa,#6d28d9)", image: "/img/avatars/8.webp" },
+  { id: "avatar-9", name: "Волшебник", price: 1500, style: "linear-gradient(135deg,#6366f1,#312e81)", image: "/img/avatars/9.webp" },
+  { id: "avatar-10", name: "Лягушка", price: 1500, style: "linear-gradient(135deg,#84cc16,#ea580c)", image: "/img/avatars/10.webp" },
+];
 
 export const FRAMES: ShopItem[] = [
   { id: "frame-basic", name: "Базовый", price: 0, style: "linear-gradient(135deg,#ffb066,#f4590a)" },
@@ -169,15 +185,18 @@ export const FRAMES: ShopItem[] = [
   { id: "frame-demon", name: "Демон", price: 3000, style: "linear-gradient(135deg,#7f1d1d,#f97316 50%,#111827)" },
 ];
 
+// Фоны профиля: пиксель-арт пейзажи из assets/fon (лежат в static/img/backgrounds).
 export const BACKGROUNDS: ShopItem[] = [
-  { id: "bg-fields", name: "Поля Феникса", price: 0, style: "linear-gradient(160deg,#0ea5e9 0%,#84cc16 45%,#f59e0b 100%)" },
-  { id: "bg-aurora", name: "Северное сияние", price: 2500, style: "linear-gradient(160deg,#0f172a,#0e7490 45%,#a7f3d0)" },
-  { id: "bg-volcano", name: "Вулкан", price: 2500, style: "linear-gradient(160deg,#1c1917,#b91c1c 55%,#f59e0b)" },
-  { id: "bg-abyss", name: "Морская бездна", price: 2500, style: "linear-gradient(160deg,#082f49,#0e7490 50%,#312e81)" },
-  { id: "bg-castle", name: "Небесный замок", price: 2500, style: "linear-gradient(160deg,#fde68a,#fb923c 50%,#7dd3fc)" },
-  { id: "bg-neoncity", name: "Неоновый город", price: 2500, style: "linear-gradient(160deg,#111827,#7c3aed 45%,#22d3ee)" },
-  { id: "bg-lanterns", name: "Город фонарей", price: 2500, style: "linear-gradient(160deg,#1e1b4b,#9a3412 55%,#fbbf24)" },
-  { id: "bg-dragon", name: "Логово дракона", price: 2500, style: "linear-gradient(160deg,#1c1917,#7f1d1d 55%,#f59e0b)" },
+  { id: "bg-fields", name: "Луга", price: 0, style: "linear-gradient(160deg,#0ea5e9 0%,#84cc16 45%,#f59e0b 100%)", image: "/img/backgrounds/1.webp" },
+  { id: "bg-mine", name: "Шахта", price: 2500, style: "linear-gradient(160deg,#1e293b,#155e75 55%,#67e8f9)", image: "/img/backgrounds/2.webp" },
+  { id: "bg-nether", name: "Незер", price: 2500, style: "linear-gradient(160deg,#1c1917,#b91c1c 55%,#f59e0b)", image: "/img/backgrounds/3.webp" },
+  { id: "bg-end", name: "Край", price: 2500, style: "linear-gradient(160deg,#0f0524,#4c1d95 55%,#d8b4fe)", image: "/img/backgrounds/4.webp" },
+  { id: "bg-snow", name: "Снегогорье", price: 2500, style: "linear-gradient(160deg,#e0f2fe,#7dd3fc 50%,#a7f3d0)", image: "/img/backgrounds/5.webp" },
+  { id: "bg-reef", name: "Коралловый риф", price: 2500, style: "linear-gradient(160deg,#082f49,#0e7490 50%,#f472b6)", image: "/img/backgrounds/6.webp" },
+  { id: "bg-castle", name: "Замок", price: 2500, style: "linear-gradient(160deg,#fde68a,#fb923c 50%,#7dd3fc)", image: "/img/backgrounds/7.webp" },
+  { id: "bg-crystal", name: "Кристальная пещера", price: 2500, style: "linear-gradient(160deg,#1e1b4b,#7c3aed 50%,#22d3ee)", image: "/img/backgrounds/8.webp" },
+  { id: "bg-mushroom", name: "Грибной лес", price: 2500, style: "linear-gradient(160deg,#14532d,#b91c1c 55%,#f59e0b)", image: "/img/backgrounds/9.webp" },
+  { id: "bg-desert", name: "Пустыня", price: 2500, style: "linear-gradient(160deg,#7c2d12,#f59e0b 55%,#fde68a)", image: "/img/backgrounds/10.webp" },
 ];
 
 export const NICK_GRADIENTS: ShopItem[] = [
@@ -218,7 +237,7 @@ export const CASES: CaseDef[] = [
     rewardKind: "background",
     pool: BACKGROUNDS.filter((b) => b.price > 0).map((b) => b.id),
     style: "linear-gradient(135deg,#0f172a,#0e7490 45%,#a7f3d0)",
-    description: "Случайный фон профиля: сияние, вулкан, бездна или замок.",
+    description: "Случайный фон профиля: шахта, Незер, Край, риф или замок.",
   },
   {
     id: "case-nick",

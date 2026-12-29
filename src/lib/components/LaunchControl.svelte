@@ -2,24 +2,20 @@
   import { onMount } from "svelte";
   import {
     BUILDS,
-    SERVERS,
-    checkBuildJava,
     currentBuild,
-    currentServer,
     initLaunchStore,
-    installProfile,
     isLaunchBusy,
     launch,
     selectBuild,
     startLaunch,
     stopGame,
-    syncBuild,
-    type JavaCheckResult,
   } from "#lib/stores/launch.svelte.ts";
 
   // Split-кнопка «Играть»:
   //  — левая часть запускает выбранный профиль (invoke launch_profile → события launch-progress);
-  //  — правая ▾ открывает попап параметров: сборка (с авто-подключением её сервера) и сервер.
+  //  — правая ▾ открывает попап параметров: сборка и режим запуска (сервер сборки / одиночная игра).
+  // Java, адрес сервера и синхронизация модов — всё автоматически: лаунчер сам находит
+  // и скачивает Java, сервер определяется по сборке, файлы подгружаются при запуске.
 
   let rootEl: HTMLDivElement | undefined = $state();
   let menuBtnEl: HTMLButtonElement | undefined = $state();
@@ -28,7 +24,6 @@
   const busy = $derived(isLaunchBusy());
   const locked = $derived(busy || launch.status === "running");
   const build = $derived(currentBuild());
-  const server = $derived(currentServer());
 
   const playLabel = $derived.by(() => {
     switch (launch.status) {
@@ -52,61 +47,6 @@
     menuOpen = false;
     if (restoreFocus) menuBtnEl?.focus();
   }
-
-  // --- Индикатор Java и синхронизация выбранной сборки ---
-  let javaChecking = $state(false);
-  let javaCheck = $state<JavaCheckResult | null>(null);
-  let syncing = $state(false);
-  let syncNote = $state<string | null>(null);
-
-  async function refreshJavaCheck(buildId: string) {
-    javaChecking = true;
-    javaCheck = null;
-    try {
-      javaCheck = await checkBuildJava(buildId);
-    } finally {
-      javaChecking = false;
-    }
-  }
-
-  async function handleInstall() {
-    if (syncing) return;
-    syncing = true;
-    syncNote = null;
-    try {
-      const ok = await installProfile(build.id);
-      syncNote = ok ? "Сборка установлена и готова к запуску." : "Не удалось установить сборку — подробности в журнале.";
-    } finally {
-      syncing = false;
-    }
-  }
-
-  async function handleSync() {
-    if (syncing) return;
-    syncing = true;
-    syncNote = null;
-    try {
-      const report = await syncBuild(build.id);
-      if (!report) {
-        syncNote = "Синхронизация недоступна вне приложения (браузерный режим).";
-      } else if (report.outcome === "unavailable") {
-        syncNote = "Сервер сборок недоступен и кэш пуст — попробуйте позже.";
-      } else {
-        syncNote = report.message;
-      }
-    } finally {
-      syncing = false;
-    }
-  }
-
-  $effect(() => {
-    // При открытии попапа и при смене сборки обновляем индикатор Java.
-    const open = menuOpen;
-    const buildId = launch.buildId;
-    javaCheck = null;
-    syncNote = null;
-    if (open) void refreshJavaCheck(buildId);
-  });
 
   async function handlePlay() {
     menuOpen = false;
@@ -291,77 +231,44 @@
           {/each}
         </div>
 
-        <!-- Java и синхронизация выбранной сборки -->
-        <div class="mt-2 flex items-center gap-2 rounded-xl border border-white/5 bg-coal-950/35 px-2.5 py-2">
-          {#if javaChecking}
-            <span class="flex items-center gap-1.5 text-[11px] text-sand-400">
-              <span class="h-3 w-3 animate-spin rounded-full border-2 border-sand-500/40 border-t-sand-300"></span>
-              Проверяем Java…
-            </span>
-          {:else if javaCheck?.recommended}
-            <span class="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-online">
-              <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.7-9.3a1 1 0 00-1.4-1.4L9 10.6 7.7 9.3a1 1 0 00-1.4 1.4l2 2a1 1 0 001.4 0l4-4z" clip-rule="evenodd" />
-              </svg>
-              <span class="truncate">Java {javaCheck.recommended.version} ({javaCheck.recommended.vendor})</span>
-            </span>
-          {:else if javaCheck}
-            <span class="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-amber-300">
-              <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-                <path fill-rule="evenodd" d="M8.26 3.1a2 2 0 013.48 0l6.5 11.5A2 2 0 0116.5 17.5h-13a2 2 0 01-1.74-3l6.5-11.4zM10 7a1 1 0 00-1 1v3a1 1 0 102 0V8a1 1 0 00-1-1zm0 8a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
-              </svg>
-              <span class="truncate">Нужна Java {javaCheck.required} — установится автоматически при запуске</span>
-            </span>
-          {/if}
-          {#if !build.installed}
-            <button
-              type="button"
-              onclick={() => void handleInstall()}
-              disabled={syncing}
-              class="ml-auto shrink-0 rounded-lg bg-ember-500/20 px-2 py-1 text-[10px] font-semibold text-ember-200 transition-colors hover:bg-ember-500/30 disabled:cursor-progress disabled:opacity-60"
-              title="Скачать Minecraft, загрузчик и библиотеки для сборки"
-            >
-              {syncing ? "Установка…" : "Установить"}
-            </button>
-          {/if}
+        <!-- Режим запуска -->
+        <p class="mb-1.5 mt-3.5 text-[10px] font-bold tracking-[0.14em] text-sand-500 uppercase">Режим запуска</p>
+        <div class="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Режим запуска">
           <button
             type="button"
-            onclick={() => void handleSync()}
-            disabled={syncing}
-            class="{build.installed ? 'ml-auto' : ''} shrink-0 rounded-lg bg-coal-700/80 px-2 py-1 text-[10px] font-semibold text-sand-300 transition-colors hover:bg-coal-600 hover:text-sand-50 disabled:cursor-progress disabled:opacity-60"
-            title="Скачать моды, конфиги, ресурс-паки и шейдеры сборки с сервера"
+            role="radio"
+            aria-checked={launch.playMode === "build"}
+            onclick={() => (launch.playMode = "build")}
+            class="rounded-xl border px-2.5 py-2 text-left transition-colors {launch.playMode === 'build'
+              ? 'border-ember-400/55 bg-ember-500/12'
+              : 'border-white/5 bg-coal-950/35 hover:border-white/15 hover:bg-coal-950/55'}"
+            title="Запустить и сразу подключиться к серверу выбранной сборки"
           >
-            {syncing ? "Синхронизация…" : "Синхронизировать"}
+            <span
+              class="block text-xs font-semibold {launch.playMode === 'build' ? 'text-sand-50' : 'text-sand-300'}"
+              >Сервер сборки</span
+            >
+            <span class="mt-0.5 block truncate text-[10px] text-sand-500">{build.name}</span>
+          </button>
+          <button
+            type="button"
+            role="radio"
+            aria-checked={launch.playMode === "solo"}
+            onclick={() => (launch.playMode = "solo")}
+            class="rounded-xl border px-2.5 py-2 text-left transition-colors {launch.playMode === 'solo'
+              ? 'border-ember-400/55 bg-ember-500/12'
+              : 'border-white/5 bg-coal-950/35 hover:border-white/15 hover:bg-coal-950/55'}"
+            title="Запустить мир без подключения к серверу"
+          >
+            <span
+              class="block text-xs font-semibold {launch.playMode === 'solo' ? 'text-sand-50' : 'text-sand-300'}"
+              >Одиночная игра</span
+            >
+            <span class="mt-0.5 block truncate text-[10px] text-sand-500">Без подключения к серверу</span>
           </button>
         </div>
-        {#if syncNote}
-          <p class="mt-1.5 text-[11px] leading-snug text-sand-500">{syncNote}</p>
-        {/if}
-
-        <!-- Сервер -->
-        <p class="mb-1.5 mt-3.5 text-[10px] font-bold tracking-[0.14em] text-sand-500 uppercase">Сервер</p>
-        <div class="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Сервер">
-          {#each SERVERS as option (option.id)}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={launch.serverId === option.id}
-              onclick={() => (launch.serverId = option.id)}
-              class="truncate rounded-xl border px-2 py-2 text-xs font-semibold transition-colors {launch.serverId ===
-              option.id
-                ? 'border-ember-400/55 bg-ember-500/12 text-sand-50'
-                : 'border-white/5 bg-coal-950/35 text-sand-300 hover:border-white/15 hover:text-sand-50'}"
-            >
-              {option.name}
-            </button>
-          {/each}
-        </div>
-        <p class="mt-1.5 truncate text-[11px] text-sand-500">
-          {#if server.address}
-            Адрес: <span class="font-mono text-sand-300">{server.address}</span>
-          {:else}
-            Одиночный мир — без подключения к серверу
-          {/if}
+        <p class="mt-2 text-[11px] leading-snug text-sand-500">
+          Java, сервер и моды подгружаются автоматически при запуске.
         </p>
       </div>
     {/if}
