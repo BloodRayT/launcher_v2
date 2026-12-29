@@ -41,12 +41,10 @@
     return parts.join(" · ");
   });
 
-  // Сколько делений «пилюли» закрашено: в готовности — 4 из 8 (как в макете),
-  // во время запуска — пропорционально прогрессу.
+  // Сколько делений «пилюли» закрашено: только во время запуска (прогресс-бар
+  // виден лишь при «Играть»/установке, в idle-состоянии индикатора нет).
   const litSegments = $derived(
-    status === "idle"
-      ? 4
-      : Math.min(SEGMENTS, Math.ceil((Math.min(100, Math.max(0, launch.progress)) / 100) * SEGMENTS)),
+    Math.min(SEGMENTS, Math.ceil((Math.min(100, Math.max(0, launch.progress)) / 100) * SEGMENTS)),
   );
 
   onMount(() => {
@@ -132,13 +130,6 @@
           <path d="M6 0l6 6-6 6-6-6z" />
         </svg>
         Готов к запуску
-      </div>
-
-      <!-- Сегментный индикатор готовности в pill-контейнере -->
-      <div class="ml-6 flex shrink-0 gap-0.5 rounded-full bg-coal-700 p-1" aria-hidden="true">
-        {#each Array(SEGMENTS) as _, i}
-          <span class="h-1.5 w-2.5 rounded-full {i < litSegments ? 'bg-online' : 'bg-coal-600'}"></span>
-        {/each}
       </div>
     {/if}
   </div>

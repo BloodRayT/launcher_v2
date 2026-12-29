@@ -1,6 +1,7 @@
-// Каталог скинов и плащей. В Tauri приходит из Rust-бэкенда (list_cosmetics,
-// app_data_dir/cosmetics.json или встроенный набор), в браузерном предпросмотре
-// используется этот же встроенный набор. Формат совпадает с core::cosmetics.
+// Каталог скинов и плащей. В Tauri приходит из Rust-бэкенда (list_cosmetics:
+// GET /skins/catalog с бекенда fenixcraft.ru, кэш app_data_dir/cosmetics.json
+// или встроенный набор), в браузерном предпросмотре — этот же встроенный набор.
+// Формат совпадает с core::cosmetics.
 
 export interface SkinPalette {
   hair: string;
@@ -13,13 +14,21 @@ export interface SkinPalette {
 export interface SkinCatalogItem {
   id: string;
   name: string;
-  palette: SkinPalette;
+  /** Палитра для SVG-превью (встроенный набор). */
+  palette?: SkinPalette;
+  /** PNG-текстура 64×64/64×32 по URL (каталог бэкенда). */
+  url?: string;
+  /** Тонкие руки (модель Alex). */
+  slim?: boolean;
 }
 
 export interface CloakCatalogItem {
   id: string;
   name: string;
-  style: string;
+  /** CSS-градиент для превью (встроенный набор). */
+  style?: string;
+  /** PNG плаща по URL (каталог бэкенда). */
+  url?: string;
 }
 
 export interface CosmeticsCatalog {

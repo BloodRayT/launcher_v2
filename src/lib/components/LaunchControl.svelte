@@ -16,7 +16,6 @@
     syncBuild,
     type JavaCheckResult,
   } from "#lib/stores/launch.svelte.ts";
-  import { openExternal } from "#lib/utils/platform.ts";
 
   // Split-кнопка «Играть»:
   //  — левая часть запускает выбранный профиль (invoke launch_profile → события launch-progress);
@@ -311,17 +310,8 @@
               <svg class="h-3.5 w-3.5 shrink-0" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                 <path fill-rule="evenodd" d="M8.26 3.1a2 2 0 013.48 0l6.5 11.5A2 2 0 0116.5 17.5h-13a2 2 0 01-1.74-3l6.5-11.4zM10 7a1 1 0 00-1 1v3a1 1 0 102 0V8a1 1 0 00-1-1zm0 8a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
               </svg>
-              <span class="truncate">Нужна Java {javaCheck.required} — не найдена</span>
+              <span class="truncate">Нужна Java {javaCheck.required} — установится автоматически при запуске</span>
             </span>
-            {#if javaCheck.downloadUrl}
-              <button
-                type="button"
-                onclick={() => void openExternal(javaCheck!.downloadUrl!)}
-                class="shrink-0 rounded-lg bg-amber-400/15 px-2 py-1 text-[10px] font-semibold text-amber-300 transition-colors hover:bg-amber-400/25"
-              >
-                Скачать
-              </button>
-            {/if}
           {/if}
           {#if !build.installed}
             <button

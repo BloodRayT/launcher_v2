@@ -55,9 +55,6 @@
   let javaBusy = $state(false);
   let telegramBusy = $state(false);
   let installingJava = $state(false);
-  let feedbackText = $state("");
-  let feedbackBusy = $state(false);
-  let feedbackNotice = $state<string | null>(null);
 
   /** Версия Minecraft выбранной сборки для подбора Java. */
   const selectedMc = $derived.by(() => {
@@ -223,45 +220,6 @@
       journalError("java", localNotice);
     } finally {
       installingJava = false;
-    }
-  }
-
-  async function sendFeedback() {
-    if (!isTauri()) {
-      feedbackNotice = "Отправка обращения доступна только в приложении.";
-      return;
-    }
-    const text = feedbackText.trim();
-    if (text.length < 5) {
-      feedbackNotice = "Опишите проблему подробнее (минимум 5 символов).";
-      return;
-    }
-    feedbackBusy = true;
-    feedbackNotice = null;
-    try {
-      const history = journal.entries.map((entry) => `${entry.time} ${entry.level} (${entry.source}): ${entry.message}`);
-      await invoke("feedback_send", { text, contact: null, history });
-      feedbackText = "";
-      feedbackNotice = "Обращение отправлено разработчику вместе с очищенным журналом.";
-      journalInfo("feedback", "Обращение отправлено");
-    } catch (err) {
-      feedbackNotice = errorText(err, "Сервер обратной связи недоступен — сохраните журнал и отправьте его вручную.");
-    } finally {
-      feedbackBusy = false;
-    }
-  }
-
-  async function saveFeedbackLog() {
-    if (!isTauri()) {
-      feedbackNotice = "Сохранение журнала доступно только в приложении.";
-      return;
-    }
-    try {
-      const history = journal.entries.map((entry) => `${entry.time} ${entry.level} (${entry.source}): ${entry.message}`);
-      const path = await invoke<string>("save_feedback_log", { history });
-      feedbackNotice = `Очищенный журнал сохранён: ${path}`;
-    } catch (err) {
-      feedbackNotice = errorText(err, "Не удалось сохранить журнал");
     }
   }
 
@@ -701,41 +659,6 @@
           >
             Написать разработчику (QR)
           </button>
-        </div>
-        <div class="mt-4 border-t border-white/10 pt-4">
-          <h3 class="text-xs font-semibold text-sand-300">Обратная связь</h3>
-          <p class="mt-1 text-[11px] text-sand-500">
-            Опишите проблему — к обращению приложится очищенный журнал лаунчера и последние ошибки игры (без личных данных).
-          </p>
-          <textarea
-            bind:value={feedbackText}
-            rows="3"
-            maxlength="5000"
-            placeholder="Что случилось?"
-            class="glass-input mt-2 w-full resize-y rounded-xl px-4 py-2.5 text-sm text-sand-50 placeholder:text-sand-500/60"
-          ></textarea>
-          <div class="mt-2 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={feedbackBusy}
-              onclick={() => void sendFeedback()}
-              class="rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-4 py-2 text-sm font-bold text-amber-950 transition hover:brightness-105 disabled:cursor-progress disabled:opacity-60"
-            >
-              {feedbackBusy ? "Отправка…" : "Отправить"}
-            </button>
-            <button
-              type="button"
-              onclick={() => void saveFeedbackLog()}
-              class="rounded-xl bg-coal-700 px-4 py-2 text-xs font-semibold text-sand-50 transition-colors hover:bg-coal-600"
-            >
-              Сохранить очищенный журнал
-            </button>
-          </div>
-          {#if feedbackNotice}
-            <p class="mt-2 rounded-xl border border-ember-400/30 bg-ember-500/10 px-3 py-2 text-xs text-ember-200" role="status">
-              {feedbackNotice}
-            </p>
-          {/if}
         </div>
       </div>
     </div>

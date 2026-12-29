@@ -1,7 +1,8 @@
 //! Косметика профиля: каталог скинов и плащей, скин с Ely.by и свой PNG-скин.
 //!
-//! Каталог приходит из бэкенда (команда `list_cosmetics`): если в папке данных
-//! лежит `cosmetics.json`, используется он, иначе — встроенный набор.
+//! Каталог приходит с бэкенда (`GET /skins/catalog`): каждый предмет — PNG по URL.
+//! Успешный ответ кэшируется в `app_data_dir/cosmetics.json` (работает офлайн);
+//! если бекенд недоступен и кэша нет — встроенный набор (палитры).
 //! Скин Ely.by и загруженные файлы сохраняются в `app_data_dir/skins`.
 
 use std::fs;
@@ -9,7 +10,10 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tauri::{AppHandle, Manager};
+
+use crate::net::backend;
 
 const COSMETICS_FILE: &str = "cosmetics.json";
 const MAX_SKIN_BYTES: usize = 1024 * 1024;
@@ -30,7 +34,15 @@ pub struct Palette {
 pub struct SkinItem {
     pub id: String,
     pub name: String,
-    pub palette: Palette,
+    /// Палитра для SVG-превью (встроенный набор).
+    #[serde(default)]
+    pub palette: Option<Palette>,
+    /// PNG-текстура 64×64/64×32 по URL (каталог бэкенда).
+    #[serde(default)]
+    pub url: Option<String>,
+    /// Тонкие руки (модель Alex).
+    #[serde(default)]
+    pub slim: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,7 +50,12 @@ pub struct SkinItem {
 pub struct CloakItem {
     pub id: String,
     pub name: String,
-    pub style: String,
+    /// CSS-градиент для превью (встроенный набор).
+    #[serde(default)]
+    pub style: Option<String>,
+    /// PNG плаща по URL (каталог бэкенда).
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -64,7 +81,9 @@ fn skin(id: &str, name: &str, palette: Palette) -> SkinItem {
     SkinItem {
         id: id.into(),
         name: name.into(),
-        palette,
+        palette: Some(palette),
+        url: None,
+        slim: false,
     }
 }
 
@@ -72,7 +91,8 @@ fn cloak(id: &str, name: &str, style: &str) -> CloakItem {
     CloakItem {
         id: id.into(),
         name: name.into(),
-        style: style.into(),
+        style: Some(style.into()),
+        url: None,
     }
 }
 
@@ -101,22 +121,81 @@ pub fn bundled_catalog() -> CosmeticsCatalog {
     }
 }
 
-/// Каталог скинов и плащей с бэкенда (файл `cosmetics.json` в папке данных,
-/// иначе встроенный набор).
+/// Элемент каталога бэкенда: `{"id","name","url","slim"?}`.
+#[derive(Debug, Deserialize)]
+struct BackendItem {
+    id: String,
+    name: String,
+    url: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    slim: bool,
+}
+
+/// Разобрать ответ `GET /skins/catalog` (`{"skins":[...],"capes":[...]}`).
+fn parse_backend_catalog(value: &Value) -> Option<CosmeticsCatalog> {
+    let skins_raw = value.get("skins")?.as_array()?;
+    let cloaks_raw = value.get("capes").and_then(Value::as_array).cloned().unwrap_or_default();
+    let skins: Vec<SkinItem> = skins_raw
+        .iter()
+        .filter_map(|item| serde_json::from_value::<BackendItem>(item.clone()).ok())
+        .map(|item| SkinItem {
+            id: item.id,
+            name: item.name,
+            palette: None,
+            url: Some(item.url),
+            slim: item.slim,
+        })
+        .collect();
+    if skins.is_empty() {
+        return None;
+    }
+    let cloaks: Vec<CloakItem> = cloaks_raw
+        .into_iter()
+        .filter_map(|item| serde_json::from_value::<BackendItem>(item).ok())
+        .map(|item| CloakItem {
+            id: item.id,
+            name: item.name,
+            style: None,
+            url: Some(item.url),
+        })
+        .collect();
+    Some(CosmeticsCatalog {
+        source: "backend".into(),
+        skins,
+        cloaks,
+    })
+}
+
+/// Каталог скинов и плащей: сначала бэкенд (кэш в `cosmetics.json`),
+/// затем локальный кэш, затем встроенный набор.
 #[tauri::command]
-pub fn list_cosmetics(app: AppHandle) -> CosmeticsCatalog {
-    let Ok(dir) = app.path().app_data_dir() else {
-        return bundled_catalog();
-    };
-    let path = dir.join(COSMETICS_FILE);
-    if let Ok(text) = fs::read_to_string(&path) {
-        if let Ok(mut catalog) = serde_json::from_str::<CosmeticsCatalog>(&text) {
-            catalog.source = "backend".into();
-            if !catalog.skins.is_empty() {
-                return catalog;
+pub async fn list_cosmetics(app: AppHandle) -> CosmeticsCatalog {
+    let dir = app.path().app_data_dir().ok();
+    let path = dir.as_ref().map(|d| d.join(COSMETICS_FILE));
+
+    // 1. Живой каталог с бэкенда; успех — сохраняем в кэш для офлайна.
+    let remote = backend::get_or_fallback("/skins/catalog", &[]).await;
+    if let Some(catalog) = parse_backend_catalog(&remote) {
+        if let (Some(path), Ok(text)) = (&path, serde_json::to_string(&catalog)) {
+            let _ = fs::write(path, text);
+        }
+        return catalog;
+    }
+
+    // 2. Локальный кэш (косметика, полученная от бэкенда раньше).
+    if let Some(path) = &path {
+        if let Ok(text) = fs::read_to_string(path) {
+            if let Ok(mut catalog) = serde_json::from_str::<CosmeticsCatalog>(&text) {
+                if !catalog.skins.is_empty() {
+                    catalog.source = "backend".into();
+                    return catalog;
+                }
             }
         }
     }
+
+    // 3. Встроенный набор.
     bundled_catalog()
 }
 
@@ -292,6 +371,36 @@ mod tests {
         assert!(catalog.skins.len() >= 8);
         assert!(catalog.cloaks.len() >= 5);
         assert!(catalog.skins.iter().any(|s| s.id == "steve"));
+        // Встроенный набор — палитры, без URL.
+        assert!(catalog.skins.iter().all(|s| s.palette.is_some() && s.url.is_none()));
+        assert!(catalog.cloaks.iter().all(|c| c.style.is_some() && c.url.is_none()));
+    }
+
+    #[test]
+    fn parses_backend_catalog() {
+        let value = serde_json::json!({
+            "skins": [
+                {"id": "knight", "name": "Knight", "url": "https://fenixcraft.ru/api/launcher/skins/skins/knight.png", "slim": false},
+                {"id": "alex_slim", "name": "Alex slim", "url": "https://fenixcraft.ru/api/launcher/skins/skins/alex_slim.png", "slim": true}
+            ],
+            "capes": [
+                {"id": "wings", "name": "Wings", "url": "https://fenixcraft.ru/api/launcher/skins/capes/wings.png"}
+            ]
+        });
+        let catalog = parse_backend_catalog(&value).expect("каталог должен разбираться");
+        assert_eq!(catalog.source, "backend");
+        assert_eq!(catalog.skins.len(), 2);
+        assert_eq!(catalog.skins[1].slim, true);
+        assert!(catalog.skins[0].url.as_deref().unwrap().ends_with("knight.png"));
+        assert!(catalog.skins[0].palette.is_none());
+        assert_eq!(catalog.cloaks.len(), 1);
+        assert!(catalog.cloaks[0].url.as_deref().unwrap().ends_with("wings.png"));
+    }
+
+    #[test]
+    fn backend_catalog_without_skins_is_rejected() {
+        assert!(parse_backend_catalog(&serde_json::json!({"skins": [], "capes": []})).is_none());
+        assert!(parse_backend_catalog(&serde_json::json!({"unsupported": true})).is_none());
     }
 
     #[test]

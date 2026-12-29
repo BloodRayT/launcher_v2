@@ -1,7 +1,6 @@
 <script lang="ts">
   // Раздел «Профиль»: оформление, кейсы за игру, магазин за FT coins и скин.
   // Скин/плащ: каталог с бэкенда (list_cosmetics), свой PNG, Ely.by (fetch_ely_skin).
-  // Промокоды: promocodes.yaml (Rust redeem_promo / встроенная копия в браузере).
   import { onMount } from "svelte";
   import { invoke, isTauri } from "@tauri-apps/api/core";
   import {
@@ -34,17 +33,14 @@
     equipFrame,
     equipGradient,
     openMysteryCase,
-    openPromoCase,
     ownsItem,
     profile,
     refreshCaseDay,
     setCloak,
     type MysteryCaseReward,
     type ProfileTab,
-    type PromoOpenResult,
   } from "#lib/stores/profile.svelte.ts";
   import { errorText, openExternal } from "#lib/utils/platform.ts";
-  import { redeemPromo } from "#lib/utils/promo.ts";
 
   type ItemKind = "frame" | "background" | "gradient";
   type ShopEntry = { kind: ItemKind; item: ShopItem; owned: boolean; active: boolean };
@@ -61,13 +57,6 @@
   let notice = $state<{ kind: "ok" | "error"; text: string } | null>(null);
   let itemModal = $state<{ kind: ItemKind; item: ShopItem } | null>(null);
   let caseReward = $state<MysteryCaseReward | null>(null);
-
-  // --- Промокоды ---
-  let promoOpen = $state(false);
-  let promoCode = $state("");
-  let promoError = $state<string | null>(null);
-  let promoBusy = $state(false);
-  let promoResult = $state<PromoOpenResult | null>(null);
 
   // --- Скин ---
   let catalog = $state<CosmeticsCatalog>(BUNDLED_COSMETICS);
@@ -172,7 +161,9 @@
       ? (profile.customSkin?.dataUrl ?? null)
       : profile.skinSource === "ely"
         ? (profile.elySkin?.skinDataUrl ?? null)
-        : null,
+        : profile.skinSource === "catalog"
+          ? (myCatalogSkin?.url ?? null)
+          : null,
   );
   const skinChosen = $derived(profile.skinSource !== null);
   const mySkinLabel = $derived.by(() => {
@@ -235,45 +226,6 @@
       return;
     }
     caseReward = res.reward;
-  }
-
-  // --- Промокоды ---
-  function openPromo() {
-    promoOpen = true;
-    promoCode = "";
-    promoError = null;
-    promoResult = null;
-  }
-
-  function closePromo() {
-    if (promoBusy) return;
-    promoOpen = false;
-    promoResult = null;
-    promoError = null;
-  }
-
-  async function submitPromo() {
-    if (promoBusy) return;
-    promoError = null;
-    promoBusy = true;
-    try {
-      const res = await redeemPromo(promoCode);
-      if (!res.ok) {
-        promoError = res.error;
-        return;
-      }
-      const opened = openPromoCase(res.redeem);
-      if (!opened.ok) {
-        promoError = opened.error;
-        return;
-      }
-      promoResult = opened.result;
-      promoCode = "";
-    } catch (err) {
-      promoError = errorText(err, "Не удалось проверить промокод");
-    } finally {
-      promoBusy = false;
-    }
   }
 
   // --- Скин: каталог с бэкенда, свой файл, Ely.by ---
@@ -416,10 +368,6 @@
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.key !== "Escape") return;
-    if (promoOpen) {
-      closePromo();
-      return;
-    }
     if (itemModal) {
       itemModal = null;
       return;
@@ -479,15 +427,6 @@
     </div>
 
     <!-- Баланс FT coins — только в TopNav; здесь дубликата нет -->
-    <div class="ml-auto flex shrink-0 items-center gap-2">
-      <button
-        type="button"
-        onclick={openPromo}
-        class="rounded-xl border border-white/10 bg-coal-800 px-4 py-2 text-sm font-semibold text-sand-100 transition-colors hover:border-ember-400/50 hover:bg-coal-700"
-      >
-        Промокод
-      </button>
-    </div>
   </div>
 
   {#if notice}
@@ -833,11 +772,20 @@
             {#if skinChosen}
               <div class="relative flex h-40 w-full items-end justify-center">
                 {#if activeCloak}
-                  <div
-                    class="absolute top-3 right-2 h-28 w-9 rounded-b-lg border border-white/15 opacity-90 shadow-lg"
-                    style="background-image: {activeCloak.style}"
-                    title="Плащ: {activeCloak.name}"
-                  ></div>
+                  {#if activeCloak.url}
+                    <img
+                      src={activeCloak.url}
+                      alt="Плащ: {activeCloak.name}"
+                      class="absolute top-3 right-2 h-28 w-9 rounded-b-lg border border-white/15 object-cover opacity-90 [image-rendering:pixelated]"
+                      title="Плащ: {activeCloak.name}"
+                    />
+                  {:else}
+                    <div
+                      class="absolute top-3 right-2 h-28 w-9 rounded-b-lg border border-white/15 opacity-90 shadow-lg"
+                      style="background-image: {activeCloak.style}"
+                      title="Плащ: {activeCloak.name}"
+                    ></div>
+                  {/if}
                 {:else if elyCloak}
                   <img
                     src={elyCloak}
@@ -977,7 +925,7 @@
                   title="Надеть скин «{item.name}»"
                 >
                   <div class="h-28 w-14">
-                    <SkinPreview palette={item.palette} />
+                    <SkinPreview palette={item.palette} texture={item.url ?? null} />
                   </div>
                   <span class="mt-1.5 w-full truncate text-[11px] font-semibold text-sand-100">{item.name}</span>
                   <span class="text-[10px] {profile.skinSource === 'catalog' && profile.skinId === item.id ? 'text-ember-300' : 'text-sand-500'}">
@@ -1011,7 +959,15 @@
                       : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
                     title="Надеть плащ «{cloak.name}»"
                   >
-                    <span class="mx-auto block h-14 w-10 rounded-b-lg border border-white/10" style="background-image: {cloak.style}"></span>
+                    {#if cloak.url}
+                      <img
+                        src={cloak.url}
+                        alt="Плащ «{cloak.name}»"
+                        class="mx-auto block h-14 w-10 rounded-b-lg border border-white/10 object-cover [image-rendering:pixelated]"
+                      />
+                    {:else}
+                      <span class="mx-auto block h-14 w-10 rounded-b-lg border border-white/10" style="background-image: {cloak.style}"></span>
+                    {/if}
                     <span class="mt-1.5 block truncate text-[11px] font-semibold text-sand-100">{cloak.name}</span>
                     <span class="block text-[10px] {profile.cloakId === cloak.id ? 'text-ember-300' : 'text-sand-500'}">
                       {profile.cloakId === cloak.id ? "Выбран" : "Надеть"}
@@ -1176,118 +1132,3 @@
   </div>
 {/if}
 
-<!-- Модалка промокода (06.jpg) и открытия кейса по промокоду -->
-{#if promoOpen}
-  <div
-    class="fixed inset-0 z-[80] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
-    role="presentation"
-    onclick={(event) => {
-      if (event.target === event.currentTarget) closePromo();
-    }}
-  >
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="promo-title"
-      class="glass w-full max-w-[470px] rounded-2xl p-6 shadow-2xl"
-    >
-      {#if promoResult}
-        <div class="text-center">
-          <p class="text-[11px] font-bold tracking-[0.18em] text-amber-300 uppercase">
-            Промокод {promoResult.code} · {promoResult.tierLabel} кейс
-          </p>
-          <h2 id="promo-title" class="mt-1 text-2xl font-extrabold text-sand-50">Кейс открыт!</h2>
-
-          <div
-            class="mx-auto mt-4 grid min-h-[170px] w-full place-items-center rounded-2xl p-4"
-            style="background-image: {promoResult.tierStyle}; "
-          >
-            <div class="grid min-h-[150px] w-full place-items-center rounded-xl bg-coal-950/65 p-4">
-              {#if promoResult.reward.kind === "item"}
-                {#if promoResult.reward.itemKind === "frame"}
-                  <span class="block h-28 w-28 rounded-full p-1.5" style="background-image: {promoResult.reward.itemStyle}">
-                    <span class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-2xl font-extrabold text-sand-100">
-                      {letter}
-                    </span>
-                  </span>
-                {:else if promoResult.reward.itemKind === "background"}
-                  <div class="h-28 w-full max-w-[280px] rounded-xl" style="background-image: {promoResult.reward.itemStyle}"></div>
-                {:else}
-                  <span
-                    class="block max-w-full truncate bg-clip-text text-3xl font-extrabold text-transparent"
-                    style="background-image: {promoResult.reward.itemStyle}">{nick}</span
-                  >
-                {/if}
-              {:else}
-                <span class="text-3xl font-black text-amber-300">+{promoResult.reward.amount} FT coins</span>
-              {/if}
-            </div>
-          </div>
-
-          <p class="mt-4 text-base font-bold text-sand-50">
-            {promoResult.caseName}{#if promoResult.reward.kind === "item"}: «{promoResult.reward.itemName}»{:else}: {promoResult.reward.amount} FT coins{/if}
-          </p>
-          {#if promoResult.bonusCoins > 0}
-            <p class="mt-1 text-xs font-semibold text-amber-300">+ {promoResult.bonusCoins} бонусных FT coins</p>
-          {/if}
-          {#if promoResult.description}
-            <p class="mt-1 text-[11px] text-sand-500">{promoResult.description}</p>
-          {/if}
-          <p class="mt-1 text-[11px] text-sand-500">
-            Кейс «{promoResult.caseName}» ({promoResult.tierLabel.toLowerCase()}) — награда уже на балансе.
-          </p>
-
-          <button
-            type="button"
-            onclick={closePromo}
-            class="mt-4 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-6 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105"
-          >
-            Забрать
-          </button>
-        </div>
-      {:else}
-        <h2 id="promo-title" class="text-sm font-extrabold tracking-wider text-sand-50 uppercase">Промокод</h2>
-        <form
-          class="mt-3"
-          onsubmit={(event) => {
-            event.preventDefault();
-            void submitPromo();
-          }}
-        >
-          <input
-            bind:value={promoCode}
-            placeholder="ВВЕДИТЕ ПРОМОКОД"
-            aria-label="Промокод"
-            autocomplete="off"
-            class="glass-input w-full rounded-xl px-4 py-3.5 text-sm tracking-wide text-sand-50 uppercase placeholder:text-sand-500/60"
-          />
-          {#if promoError}
-            <p class="mt-2 rounded-lg border border-offline/30 bg-offline/10 px-3 py-2 text-xs text-offline" role="alert">
-              {promoError}
-            </p>
-          {/if}
-          <div class="mt-3 flex items-center gap-2.5">
-            <button
-              type="submit"
-              disabled={promoBusy}
-              class="rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105 disabled:cursor-progress disabled:opacity-60"
-            >
-              {promoBusy ? "Проверяем…" : "Получить"}
-            </button>
-            <button
-              type="button"
-              onclick={closePromo}
-              disabled={promoBusy}
-              class="rounded-xl bg-coal-800 px-5 py-2.5 text-sm font-bold text-sand-100 transition-colors hover:bg-coal-700 disabled:opacity-60"
-            >
-              Отмена
-            </button>
-          </div>
-          <p class="mt-3 text-[11px] leading-relaxed text-sand-500">
-            Промокод открывает один кейс от простого до платинового. Список кодов — в promocodes.yaml.
-          </p>
-        </form>
-      {/if}
-    </div>
-  </div>
-{/if}
