@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FenixCraft — админ-система</title>
+<style>
+  :root {
+    --coal-950: #0c0a09; --coal-900: #1c1917; --coal-800: #292524; --coal-700: #44403c;
+    --sand-500: #a8a29e; --sand-300: #d6d3d1; --sand-50: #fafaf9;
+    --ember-400: #fb923c; --ember-500: #f97316; --ember-300: #fdba74;
+    --online: #4ade80; --offline: #f87171; --warning: #facc15;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--coal-950); color: var(--sand-50);
+    font-family: "Segoe UI", system-ui, sans-serif;
+    height: 100vh; overflow: hidden;
+  }
+  .slide {
+    display: none; height: 100vh; padding: 6vh 8vw;
+    flex-direction: column; justify-content: center;
+    animation: fade .35s ease;
+  }
+  .slide.active { display: flex; }
+  @keyframes fade { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; } }
+  h1 { font-size: 2.6rem; font-weight: 800; line-height: 1.15; }
+  h1 .accent { color: var(--ember-400); }
+  h2 { font-size: 1.9rem; font-weight: 800; margin-bottom: 1.4rem; }
+  h2 .accent { color: var(--ember-400); }
+  p.lead { color: var(--sand-500); font-size: 1.1rem; margin-top: .8rem; max-width: 60ch; }
+  ul { list-style: none; margin-top: .4rem; }
+  ul li { padding: .45rem 0; font-size: 1.05rem; color: var(--sand-300); display: flex; gap: .7rem; align-items: baseline; }
+  ul li::before { content: "▸"; color: var(--ember-400); flex-shrink: 0; }
+  ul li b { color: var(--sand-50); }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; margin-top: 1rem; }
+  .card {
+    background: var(--coal-900); border: 1px solid rgba(255,255,255,.08);
+    border-radius: 16px; padding: 1.3rem 1.5rem;
+  }
+  .card h3 { font-size: 1.05rem; color: var(--ember-300); margin-bottom: .6rem; }
+  .card p, .card li { font-size: .95rem; }
+  code, .mono {
+    font-family: Consolas, monospace; background: var(--coal-800);
+    padding: .1rem .45rem; border-radius: 6px; font-size: .9em; color: var(--ember-300);
+  }
+  .badge {
+    display: inline-block; padding: .25rem .8rem; border-radius: 999px;
+    font-size: .8rem; font-weight: 700; margin-right: .5rem;
+    border: 1px solid rgba(255,255,255,.15);
+  }
+  .badge.ok { color: var(--online); border-color: rgba(74,222,128,.4); background: rgba(74,222,128,.08); }
+  .badge.fire { color: var(--ember-300); border-color: rgba(249,115,22,.4); background: rgba(249,115,22,.1); }
+  .step { display: flex; gap: 1rem; align-items: flex-start; padding: .55rem 0; }
+  .step .n {
+    width: 1.9rem; height: 1.9rem; border-radius: 50%; flex-shrink: 0;
+    background: linear-gradient(180deg, var(--ember-400), var(--ember-500));
+    color: #fff; font-weight: 800; display: grid; place-items: center; font-size: .95rem;
+  }
+  .footer {
+    position: fixed; bottom: 1.4rem; left: 8vw; right: 8vw;
+    display: flex; justify-content: space-between; align-items: center;
+    color: var(--sand-500); font-size: .85rem;
+  }
+  .progress { position: fixed; top: 0; left: 0; height: 3px; background: var(--ember-500); transition: width .3s; }
+  .kbd { border: 1px solid var(--coal-700); border-radius: 6px; padding: .1rem .5rem; background: var(--coal-800); }
+  table { border-collapse: collapse; width: 100%; margin-top: .6rem; }
+  td, th { padding: .45rem .7rem; font-size: .92rem; text-align: left; border-bottom: 1px solid rgba(255,255,255,.07); }
+  th { color: var(--ember-300); font-weight: 700; }
+  td { color: var(--sand-300); }
+</style>
+</head>
+<body>
+<div class="progress" id="bar"></div>
+
+<!-- 1 -->
+<section class="slide active">
+  <div>
+    <span class="badge fire">FenixCraft</span><span class="badge ok">30.12.2026</span>
+    <h1 style="margin-top:1.2rem">Админ-система <span class="accent">FenixCraft</span></h1>
+    <p class="lead">Серверная база игроков и экономики, веб-панель управления,
+    скрытый админ-кабинет внутри лаунчера v2 и полная блокировка нарушителей.</p>
+    <ul style="margin-top:1.6rem">
+      <li><b>Бэкенд</b> — SQLite + FastAPI: игроки, монеты, баны, промокоды, кейсы, косметика, новости, обращения</li>
+      <li><b>Веб-панель</b> — по домену и по IP, полный CRUD</li>
+      <li><b>Лаунчер v2</b> — бан-экран + скрытый кабинет (пароль + 2FA)</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <h2>Как <span class="accent">устроено</span></h2>
+  <div class="cols">
+    <div class="card">
+      <h3>Бэкенд (fenixcraft.ru)</h3>
+      <ul>
+        <li>SQLite <code>data/admin.db</code> — всё серверное, монеты нельзя подделать</li>
+        <li>Игроки: <b>Ely.by</b> (JWT по JWKS) и <b>пиратка</b> (UUID из ника) — в одной таблице</li>
+        <li>Лаунчер-ID установки (UUID v4) — привязка к конкретному ПК</li>
+        <li>35 эндпоинтов: <code>/panel/*</code>, <code>/admin/*</code>, <code>/economy/*</code>, <code>/feedback</code></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Доступы и безопасность</h3>
+      <ul>
+        <li>Вход: пароль (файл <code>admin_password.txt</code>, 600) + HMAC-токен 12 ч</li>
+        <li><b>2FA (TOTP)</b> — свой модуль RFC 6238, без зависимостей; QR в веб-панели</li>
+        <li>Rate-limit: вход 8 попыток / 5 мин, экономика 120 записей / мин</li>
+        <li>Смена пароля мгновенно гасит все токены</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="slide">
+  <h2>Веб-панель — <span class="accent">весь контроль</span></h2>
+  <p class="lead"><code>https://fenixcraft.ru/api/launcher/panel/ui</code> и
+  <code>http://94.156.237.182/api/launcher/panel/ui</code> — одна и та же панель, тёмная тема лаунчера.</p>
+  <div class="cols" style="margin-top:1.2rem">
+    <div class="card">
+      <h3>Управление</h3>
+      <ul>
+        <li><b>Обзор</b>: DAU/WAU/MAU, онлайн, версии, транзакции</li>
+        <li><b>Игроки</b>: поиск, карточка — баланс, подарок, бан, роли, инвентарь</li>
+        <li><b>Промокоды</b>: монеты/предметы, лимиты, срок</li>
+        <li><b>Кейсы</b>: редактор призов с весами</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Контент</h3>
+      <ul>
+        <li><b>Косметика</b>: загрузка PNG (аватарки/фоны/рамки), цены, редкости</li>
+        <li><b>Новости</b> и <b>объявления</b> — сразу в лаунчере</li>
+        <li><b>Обращения</b>: ответы и закрытие</li>
+        <li><b>2FA</b>: включение/выключение по QR-коду</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <h2>Лаунчер v2 — <span class="accent">бан и кабинет</span></h2>
+  <div class="cols">
+    <div class="card">
+      <h3>🚫 Экран бана</h3>
+      <ul>
+        <li>«Доступ к лаунчеру закрыт» — поверх всего интерфейса</li>
+        <li>Причина и срок бана, кнопка «Связаться с разработчиком»</li>
+        <li>Закрытие окна = <b>полный выход из лаунчера</b></li>
+        <li>Запуск игры заблокирован; проверка при каждом запуске</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>🔐 Скрытый кабинет</h3>
+      <ul>
+        <li>Вход: <b>7 кликов по номеру версии</b> внизу экрана</li>
+        <li>Логин: пароль + код 2FA из аутентификатора</li>
+        <li>Вкладки: обзор, игроки, монеты, промокоды, кейсы, косметика, новости, обращения</li>
+        <li>Токен хранится до 12 ч — переживает перезапуск</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="slide">
+  <h2>Серверная <span class="accent">экономика</span></h2>
+  <div class="cols">
+    <div class="card">
+      <h3>Что уже работает на сервере</h3>
+      <ul>
+        <li>Баланс FT coins — <b>только серверный</b>, начисления и траты в БД</li>
+        <li>Ежедневный бонус 250 FT / 24 ч</li>
+        <li>Промокоды и кейсы с весами призов</li>
+        <li>Магазин косметики: покупка → инвентарь игрока</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>В лаунчере</h3>
+      <ul>
+        <li>Rust-команды <code>economy_*</code> — идентичность Ely/пиратка автоматически</li>
+        <li>Если сервер недоступен — лаунчер работает в локальном режиме (fail-safe)</li>
+        <li>Забаненный получает 403 на все операции, но видит бан-экран</li>
+        <li>Локальный магазин профиля пока не тронут — плавный переход</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <h2>Деплой — <span class="accent">уже на сервере</span></h2>
+  <table>
+    <tr><th>Что</th><th>Статус</th></tr>
+    <tr><td>Бэкенд с админ-API (docker, read-only контейнер)</td><td style="color:var(--online)">✔ развёрнут, health OK</td></tr>
+    <tr><td>Веб-панель по домену fenixcraft.ru</td><td style="color:var(--online)">✔ 200 OK</td></tr>
+    <tr><td>Веб-панель по IP 94.156.237.182</td><td style="color:var(--online)">✔ 200 OK (новый vhost Apache)</td></tr>
+    <tr><td>Пароль администратора</td><td style="color:var(--online)">✔ сгенерирован (600, передан лично)</td></tr>
+    <tr><td>Тесты бэкенда</td><td style="color:var(--online)">✔ 78/78</td></tr>
+    <tr><td>Тесты лаунчера (Rust + svelte-check + build)</td><td style="color:var(--online)">✔ 69/69, 0 ошибок</td></tr>
+    <tr><td>Локальные коммиты (push — по команде)</td><td style="color:var(--warning)">⏳ готов к пушу</td></tr>
+  </table>
+</section>
+
+<!-- 7 -->
+<section class="slide">
+  <h2>План <span class="accent">утра</span></h2>
+  <div class="step"><div class="n">1</div><div><b>Включить 2FA</b> — веб-панель → кнопка «2FA» → QR-код в приложении-аутентификаторе.</div></div>
+  <div class="step"><div class="n">2</div><div><b>Пройти по панели</b>: создать промокод, кейс, новость — проверить, что пришло в лаунчер.</div></div>
+  <div class="step"><div class="n">3</div><div><b>Проверить бан</b>: забанить тестовый аккаунт → в лаунчере должен появиться экран блокировки.</div></div>
+  <div class="step"><div class="n">4</div><div><b>Скрытый кабинет</b>: 7 кликов по версии → пароль + код 2FA.</div></div>
+  <div class="step"><div class="n">5</div><div>Правки «добавим/уберём» — затем <b>пуш и релиз</b> по твоей команде.</div></div>
+  <p class="lead" style="margin-top:1.6rem">Всё записано в <code>update.md</code> с датой и временем; откат — одной командой из шпаргалки.</p>
+</section>
+
+<div class="footer">
+  <span>FenixCraft · админ-система · 30.12.2026</span>
+  <span><span class="kbd">←</span> <span class="kbd">→</span> или клик</span>
+</div>
+
+<script>
+  const slides = [...document.querySelectorAll('.slide')];
+  let i = 0;
+  function show(n) {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, k) => s.classList.toggle('active', k === i));
+    document.getElementById('bar').style.width = ((i + 1) / slides.length * 100) + '%';
+  }
+  addEventListener('keydown', e => {
+    if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') show(i + 1);
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') show(i - 1);
+    if (e.key === 'Home') show(0);
+    if (e.key === 'End') show(slides.length - 1);
+  });
+  addEventListener('click', e => { if (!e.target.closest('a')) show(i + 1); });
+  show(0);
+</script>
+</body>
+</html>

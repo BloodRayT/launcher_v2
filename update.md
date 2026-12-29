@@ -29,6 +29,24 @@
 
 ## Журнал
 
+### 2026-12-30 02:05 — деплой админ-системы на сервер + презентация
+
+- **Бэкенд развёрнут** (94.156.237.182, `/opt/fenixcraft`): скопированы
+  `admin_panel.py`, `store.py`, `ely_auth.py`, `totp.py`, `app.py`,
+  `requirements.txt`, `docker-compose.yml`, `.env.example`, `admin_ui/`,
+  тесты; `docker compose up -d --force-recreate` — контейнер healthy.
+- **Пароль администратора** сгенерирован в `/opt/fenixcraft/backend/admin_password.txt`
+  (chmod 600; вместо ошибочной пустой папки). Выдан пользователю в отчёте.
+- **Apache**: новый vhost `fenixcraft-ip.conf` — панель по IP
+  `http://94.156.237.182/api/launcher/panel/ui` (200 OK); на доменных vhostах
+  (443/8443) `LimitRequestBody` поднят 16 КБ → 2 МБ (загрузка PNG косметики).
+- **Smoke-тесты**: health OK; вход с верным паролем → токен; неверный → 401;
+  `/panel/stats`, `/panel/cases`, `/panel/2fa/status`, `/panel/cosmetics` — OK.
+- **Коммиты (без пуша)**: launcher_v2 — «Админ-система: бан-экран, скрытый
+  кабинет, серверная экономика»; launcher (v1) — «Бэкенд: админ-система».
+- **Презентация**: `docs/admin-system-presentation.html` (7 слайдов, стрелки/клик).
+- 2FA на сервере выключена — пользователь включит сам утром (QR в веб-панели).
+
 ### 2026-12-30 01:56 — лаунчер v2: скрытый админ-кабинет + серверная экономика (фронтенд)
 
 Фронтенд и Rust-команды для админ-системы (в continuation записи 01:44):
