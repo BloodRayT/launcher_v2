@@ -69,9 +69,27 @@ export const BUILDS: LaunchBuild[] = [
 
 export const SERVERS: LaunchServer[] = [
   { id: "survival", name: "Выживание", address: "play.fenixcraft.ru" },
+  { id: "fenix-26.2", name: "FenixCraft 26.2", address: "play2.fenixcraft.ru" },
   { id: "anarchy", name: "Анархия", address: "anarchy.fenixcraft.ru" },
   { id: "solo", name: "Одиночная", address: "" },
 ];
+
+/**
+ * Сборка → сервер по умолчанию: выбор сборки автоматически подключает свой сервер
+ * (FenixCraft 1.21.1 → play.fenixcraft.ru, 26.2 → play2.fenixcraft.ru).
+ * Вручи сервер можно сменить в попапе запуска.
+ */
+const DEFAULT_SERVER_FOR_BUILD: Record<string, string> = {
+  "fenix-1.21.1": "survival",
+  "fenix-26.2": "fenix-26.2",
+};
+
+/** Выбрать сборку для запуска и подхватить её сервер по умолчанию. */
+export function selectBuild(buildId: string): void {
+  launch.buildId = buildId;
+  const serverId = DEFAULT_SERVER_FOR_BUILD[buildId];
+  if (serverId && SERVERS.some((s) => s.id === serverId)) launch.serverId = serverId;
+}
 
 export const launch = $state({
   status: "idle" as LaunchStatus,
@@ -111,7 +129,25 @@ export function activeAccountId(): string {
 
 // --- Подписка на события Rust ---
 
-let unlisten: UnlistenFn | null = null;
+interface GameExitedPayload {
+  code: number | null;
+  success: boolean;
+}
+
+interface ProfileRow {
+  id: string;
+  name: string;
+  mc: string;
+  loader: string;
+  loaderVersion?: string;
+  description: string;
+  installed: boolean;
+  resolvedVersion?: string;
+  source?: string;
+  memoryMb?: number;
+}
+
+const unlisteners: UnlistenFn[] = [];
 let initPromise: Promise<void> | null = null;
 
 export function initLaunchStore(): Promise<void> {
@@ -119,20 +155,118 @@ export function initLaunchStore(): Promise<void> {
   initPromise = (async () => {
     if (!isTauri()) return;
     try {
-      unlisten = await listen<LaunchProgressPayload>("launch-progress", (event) => {
-        applyProgress(event.payload);
-      });
+      unlisteners.push(
+        await listen<LaunchProgressPayload>("launch-progress", (event) => {
+          applyProgress(event.payload);
+        }),
+      );
+      unlisteners.push(
+        await listen<GameExitedPayload>("game-exited", (event) => {
+          applyGameExited(event.payload);
+        }),
+      );
+      unlisteners.push(
+        await listen<{ stream: string; line: string }>("game-log", (event) => {
+          gameLog.lastLine = event.payload.line;
+          gameLog.lines += 1;
+        }),
+      );
     } catch (err) {
-      console.error("Не удалось подписаться на launch-progress:", err);
+      console.error("Не удалось подписаться на события запуска:", err);
     }
+    await refreshProfiles();
   })();
   return initPromise;
 }
 
 export function disposeLaunchStore(): void {
-  unlisten?.();
-  unlisten = null;
+  for (const fn of unlisteners.splice(0)) fn();
   initPromise = null;
+}
+
+/** Последняя строка и счётчик строк лога игры. */
+export const gameLog = $state({ lastLine: "", lines: 0 });
+
+function applyGameExited(payload: GameExitedPayload): void {
+  if (launch.status !== "running" && !isLaunchBusy()) return;
+  launch.status = "idle";
+  launch.progress = 0;
+  launch.error = null;
+  launch.stageText = payload.success ? "Игра завершена" : "Игра закрыта";
+  journalInfo(
+    "launch",
+    payload.code === null
+      ? "Игра остановлена"
+      : `Игра завершена (код ${payload.code})`,
+  );
+}
+
+/** Подтянуть профили из Rust (profiles.json) в список сборок. */
+export async function refreshProfiles(): Promise<void> {
+  if (!isTauri()) return;
+  try {
+    const rows = await invoke<ProfileRow[]>("list_profiles");
+    if (!Array.isArray(rows) || rows.length === 0) return;
+    const mapped: LaunchBuild[] = rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      loader: row.loader === "vanilla" ? "Vanilla" : row.loader,
+      minecraft: row.mc || "—",
+      description: row.description ?? "",
+      installed: Boolean(row.installed),
+    }));
+    BUILDS.splice(0, BUILDS.length, ...mapped);
+    if (!BUILDS.some((b) => b.id === launch.buildId)) {
+      launch.buildId = BUILDS[0].id;
+    }
+  } catch (err) {
+    journalError("launch", `Не удалось загрузить список сборок: ${String(err)}`);
+  }
+}
+
+/** Остановить запуск или игру. */
+export async function stopGame(): Promise<void> {
+  if (!isTauri()) {
+    launch.status = "idle";
+    launch.progress = 0;
+    launch.stageText = "Готов к запуску";
+    return;
+  }
+  try {
+    await invoke("cancel_launch");
+    launch.status = "idle";
+    launch.progress = 0;
+    launch.error = null;
+    launch.stageText = "Готов к запуску";
+  } catch (err) {
+    journalError("launch", `Не удалось остановить игру: ${String(err)}`);
+  }
+}
+
+/** Установить версию и загрузчик профиля (кнопка «Установить»). */
+export async function installProfile(profileId: string): Promise<boolean> {
+  if (!isTauri()) return false;
+  try {
+    await invoke<string>("install_profile", { profileId });
+    await refreshProfiles();
+    return true;
+  } catch (err) {
+    journalError("launch", `Установка ${profileId} не удалась: ${String(err)}`);
+    return false;
+  }
+}
+
+/** Удалить профиль сборки. */
+export async function deleteProfile(profileId: string): Promise<boolean> {
+  if (!isTauri()) return false;
+  try {
+    await invoke("delete_profile", { id: profileId });
+    await refreshProfiles();
+    return true;
+  } catch (err) {
+    journalError("launch", `Не удалось удалить сборку: ${String(err)}`);
+    return false;
+  }
 }
 
 function clampPercent(value: number): number {
@@ -148,6 +282,14 @@ function applyProgress(payload: LaunchProgressPayload): void {
   launch.stageText = message;
 
   if (payload.status === "error") {
+    if (/отмен/i.test(message)) {
+      launch.status = "idle";
+      launch.progress = 0;
+      launch.error = null;
+      launch.stageText = "Готов к запуску";
+      journalInfo("launch", message);
+      return;
+    }
     launch.status = "error";
     launch.error = message;
     journalError("launch", message);

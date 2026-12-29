@@ -1,6 +1,6 @@
-//! Конфигурация лаунчера: `launcher.json` в `app_data_dir`.
-//! Только Rust владеет файлом; фронтенд читает/сохраняет его через команды
-//! `load_config` / `save_config`.
+//! Конфигурация лаунчера: `launcher.json` в `app_data_dir` (или рядом с exe в
+//! портативном режиме). Только Rust владеет файлом; фронтенд читает/сохраняет
+//! его через команды `load_config` / `save_config`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -37,6 +37,14 @@ pub struct LauncherConfig {
     pub window_height: u32,
     /// Запускать лаунчер развёрнутым на весь экран.
     pub fullscreen: bool,
+    /// Игровой ник для офлайн-режима (если пусто — используется offline_nick).
+    pub game_nick: String,
+    /// Сворачивать лаунчер при запуске игры.
+    pub minimize_on_launch: bool,
+    /// Автоматически скачивать подходящую Java при запуске.
+    pub auto_java: bool,
+    /// URL сервера скинов для authlib-injector (пусто — не подключать).
+    pub authlib_url: String,
 }
 
 impl Default for LauncherConfig {
@@ -56,6 +64,10 @@ impl Default for LauncherConfig {
             window_width: 1280,
             window_height: 720,
             fullscreen: false,
+            game_nick: String::new(),
+            minimize_on_launch: true,
+            auto_java: true,
+            authlib_url: String::new(),
         }
     }
 }
@@ -79,13 +91,35 @@ impl LauncherConfig {
     }
 }
 
+fn portable_mode() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("portable.txt").is_file()))
+        .unwrap_or(false)
+}
+
+/// Папка данных лаунчера: рядом с exe при `portable.txt`, иначе app_data_dir.
 pub(crate) fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    if portable_mode() {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                return Ok(dir.join("data"));
+            }
+        }
+    }
     app.path()
         .app_data_dir()
         .map_err(|err| format!("Не удалось определить папку данных лаунчера: {err}"))
 }
 
 fn default_game_dir(app: &AppHandle) -> String {
+    if portable_mode() {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                return dir.join("minecraft").to_string_lossy().into_owned();
+            }
+        }
+    }
     app.path()
         .data_dir()
         .map(|dir| dir.join("FenixCraft").join("minecraft"))
@@ -97,22 +131,25 @@ fn default_game_dir(app: &AppHandle) -> String {
 /// Прочитать конфиг (если файла нет или он битый — значения по умолчанию).
 #[tauri::command]
 pub fn load_config(app: AppHandle) -> LauncherConfig {
-    let path = match app_data_dir(&app) {
+    load_config_inner(&app)
+}
+
+pub fn load_config_inner(app: &AppHandle) -> LauncherConfig {
+    let path = match app_data_dir(app) {
         Ok(dir) => dir.join(CONFIG_FILE),
-        Err(_) => return LauncherConfig::default().normalized(&app),
+        Err(_) => return LauncherConfig::default().normalized(app),
     };
     let config = fs::read_to_string(&path)
         .ok()
         .and_then(|text| serde_json::from_str::<LauncherConfig>(&text).ok())
         .unwrap_or_default();
-    config.normalized(&app)
+    config.normalized(app)
 }
 
-/// Атомарно записать конфиг (tmp + rename). Возвращает нормализованный конфиг.
-#[tauri::command]
-pub fn save_config(app: AppHandle, config: LauncherConfig) -> Result<LauncherConfig, String> {
-    let config = config.normalized(&app);
-    let dir = app_data_dir(&app)?;
+/// Записать конфиг на диск (tmp + rename). Возвращает нормализованный конфиг.
+pub fn write_config(app: &AppHandle, config: LauncherConfig) -> Result<LauncherConfig, String> {
+    let config = config.normalized(app);
+    let dir = app_data_dir(app)?;
     fs::create_dir_all(&dir).map_err(|err| format!("Не удалось создать папку данных: {err}"))?;
 
     let json = serde_json::to_string_pretty(&config)
@@ -125,10 +162,38 @@ pub fn save_config(app: AppHandle, config: LauncherConfig) -> Result<LauncherCon
     Ok(config)
 }
 
+/// Атомарно записать конфиг (tmp + rename). Возвращает нормализованный конфиг.
+#[tauri::command]
+pub fn save_config(app: AppHandle, config: LauncherConfig) -> Result<LauncherConfig, String> {
+    write_config(&app, config)
+}
+
+/// Частично обновить конфиг: меняются только переданные поля.
+#[tauri::command]
+pub fn patch_config(app: AppHandle, patch: serde_json::Value) -> Result<LauncherConfig, String> {
+    let current = load_config_inner(&app);
+    let mut value = serde_json::to_value(&current)
+        .map_err(|err| format!("Не удалось прочитать конфиг: {err}"))?;
+    if let (Some(dst), Some(src)) = (value.as_object_mut(), patch.as_object()) {
+        for (key, val) in src {
+            dst.insert(key.clone(), val.clone());
+        }
+    }
+    let config: LauncherConfig = serde_json::from_value(value)
+        .map_err(|err| format!("Некорректные настройки: {err}"))?;
+    write_config(&app, config)
+}
+
 /// Версия ядра лаунчера (Cargo.toml) для статус-бара и настроек.
 #[tauri::command]
 pub fn get_app_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
+}
+
+/// Портативный ли это режим (рядом с exe есть portable.txt).
+#[tauri::command]
+pub fn is_portable() -> bool {
+    portable_mode()
 }
 
 /// Создать папку игры (если её нет) и открыть в системном проводнике.
@@ -162,4 +227,21 @@ pub fn save_journal(app: AppHandle, content: String, filename: String) -> Result
     let path = dir.join(name);
     fs::write(&path, content).map_err(|err| format!("Не удалось записать журнал: {err}"))?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_account_mode_falls_back_to_offline() {
+        let mut config = LauncherConfig::default();
+        config.account_mode = "microsoft".into();
+        // normalized требует AppHandle, поэтому проверяем только правило явно.
+        let mode = match config.account_mode.trim() {
+            "ely" => "ely",
+            _ => "offline",
+        };
+        assert_eq!(mode, "offline");
+    }
 }

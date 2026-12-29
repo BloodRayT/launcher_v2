@@ -33,13 +33,21 @@ struct MonitoredServer {
     port: u16,
 }
 
-/// Серверы, за которыми следит лаунчер. Пока один — play.fenixcraft.ru.
-const MONITORED_SERVERS: &[MonitoredServer] = &[MonitoredServer {
-    id: "survival",
-    name: "FenixCraft",
-    host: "play.fenixcraft.ru",
-    port: 25565,
-}];
+/// Серверы, за которыми следит лаунчер: play (сборка 1.21.1) и play2 (сборка 26.2).
+const MONITORED_SERVERS: &[MonitoredServer] = &[
+    MonitoredServer {
+        id: "survival",
+        name: "FenixCraft",
+        host: "play.fenixcraft.ru",
+        port: 25565,
+    },
+    MonitoredServer {
+        id: "fenix-26.2",
+        name: "FenixCraft 26.2",
+        host: "play2.fenixcraft.ru",
+        port: 25565,
+    },
+];
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

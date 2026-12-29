@@ -18,6 +18,8 @@
   import { journalInfo, journalWarn } from "#lib/stores/journal.svelte.ts";
 
   let notice = $state<{ kind: "ok" | "error"; text: string } | null>(null);
+  /** Секция «Задания» — кнопка «Задания» в футере прокручивает модалку к ней. */
+  let tasksEl = $state<HTMLDivElement | undefined>();
 
   const days = $derived(dailyDays());
   const nextAmount = $derived(nextDailyAmount());
@@ -85,7 +87,19 @@
     go("profile");
   }
 
+  let tasksFlash = $state(false);
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    return () => clearTimeout(flashTimer);
+  });
+
   function openTasks() {
+    tasksEl?.scrollIntoView({ behavior: "smooth", block: "start" });
+    // Видимая реакция даже когда контент модалки помещается и скроллить нечего.
+    tasksFlash = true;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => (tasksFlash = false), 1200);
     journalInfo("coins", "Открыты задания за FT coins");
   }
 </script>
@@ -206,7 +220,12 @@
       <h3 class="text-sm font-bold text-sand-50">Задания</h3>
       <span class="text-[11px] text-sand-500">FT coins за активность в лаунчере</span>
     </div>
-    <div class="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+    <div
+      bind:this={tasksEl}
+      class="mb-4 grid scroll-mt-4 grid-cols-1 gap-2 rounded-2xl transition-shadow duration-300 sm:grid-cols-2 {tasksFlash
+        ? 'shadow-[0_0_0_2px_rgb(255_138_30_/_0.55)]'
+        : ''}"
+    >
       {#each taskItems as item (item.task.id)}
         <div class="flex items-center gap-3 rounded-xl border border-white/10 bg-coal-800/70 px-3 py-2.5">
           <div class="min-w-0 flex-1">

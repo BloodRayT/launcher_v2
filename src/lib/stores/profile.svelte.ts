@@ -404,6 +404,7 @@ export function createClan(rawName: string, rawTag: string, leader: string): str
     name,
     badge: tag.toUpperCase(),
     leader,
+    createdBy: leader,
     rank: "Дерево I",
     members: 1,
     maxMembers: 100,
@@ -413,6 +414,20 @@ export function createClan(rawName: string, rawTag: string, leader: string): str
   profile.createdClans.push(clan);
   profile.clanId = clan.id;
   journalInfo("clan", `Создан клан «${name}» за ${CLAN_CREATE_COST} золотых монет (баланс ${profile.coins})`);
+  return null;
+}
+
+/**
+ * Удалить клан. Id клана крепится за создателем: удалить может только создатель
+ * (или админ, если роль будет подключена к бэкенду). Возвращает текст ошибки или null.
+ */
+export function deleteClan(clanId: string, actor: string, isAdmin = false): string | null {
+  const clan = profile.createdClans.find((c) => c.id === clanId);
+  if (!clan) return "Клан не найден";
+  if (!isAdmin && clan.createdBy !== actor) return "Клан может удалить только его создатель";
+  profile.createdClans = profile.createdClans.filter((c) => c.id !== clanId);
+  if (profile.clanId === clanId) profile.clanId = null;
+  journalInfo("clan", `Клан «${clan.name}» удалён`);
   return null;
 }
 

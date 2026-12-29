@@ -1,8 +1,8 @@
 // Состояние мониторинга игровых серверов FenixCraft.
 // В Tauri снимок прилетает из Rust: фоновый цикл (net::status) раз в 45 с
-// пингует play.fenixcraft.ru по Minecraft Server List Ping, кладёт снимок в
-// RwLock и эмитит событие `servers-status`; `get_servers_status` отдаёт
-// последний снимок сразу при старте.
+// пингует play.fenixcraft.ru и play2.fenixcraft.ru по Minecraft Server List Ping,
+// кладёт снимок в RwLock и эмитит событие `servers-status`; `get_servers_status`
+// отдаёт последний снимок сразу при старте.
 // В обычном браузере (npm run dev вне Tauri) для предпросмотра UI берём те же
 // данные через публичный статус-API (CORS *) — в приложении этот путь не используется.
 
@@ -49,7 +49,7 @@ function applySnapshot(payload: ServersStatusPayload): void {
   // В журнал пишем только изменения, чтобы не засорять его каждые 45 с.
   if (summary !== lastSummary) {
     lastSummary = summary;
-    journalInfo("servers", `play.fenixcraft.ru: ${summary}`);
+    journalInfo("servers", `Серверы: ${summary}`);
   }
 }
 
@@ -94,9 +94,12 @@ export function disposeServersStore(): void {
 
 // --- Предпросмотр в браузере вне Tauri ---
 
-const BROWSER_PREVIEW_URL = "https://api.mcstatus.io/v2/status/java/play.fenixcraft.ru";
+const BROWSER_PREVIEW_URL = (host: string) => `https://api.mcstatus.io/v2/status/java/${host}`;
 const BROWSER_POLL_MS = 45_000;
-const PREVIEW_SERVER = { id: "survival", name: "FenixCraft", address: "play.fenixcraft.ru" };
+const PREVIEW_SERVERS = [
+  { id: "survival", name: "FenixCraft", address: "play.fenixcraft.ru" },
+  { id: "fenix-26.2", name: "FenixCraft 26.2", address: "play2.fenixcraft.ru" },
+];
 
 interface PreviewResponse {
   online?: boolean;
@@ -105,34 +108,50 @@ interface PreviewResponse {
 }
 
 async function pollBrowserPreview(): Promise<void> {
-  try {
-    const res = await fetch(BROWSER_PREVIEW_URL, {
-      signal: AbortSignal.timeout(8000),
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as PreviewResponse;
-    const online = Boolean(data.online);
-    const playersOnline = online ? (data.players?.online ?? 0) : 0;
-    const playersMax = online ? (data.players?.max ?? 0) : 0;
-    applySnapshot({
-      onlineServers: online ? 1 : 0,
-      totalServers: 1,
-      totalPlayers: playersOnline,
-      maxPlayers: playersMax,
-      servers: [
-        {
-          ...PREVIEW_SERVER,
-          online,
-          playersOnline,
-          playersMax,
-          version: data.version?.name_raw ?? null,
-          latencyMs: null,
-        },
-      ],
-      updatedAt: Date.now(),
-    });
-  } catch (err) {
-    serversStatus.error = err instanceof Error ? err.message : "Мониторинг недоступен";
+  const results = await Promise.allSettled(
+    PREVIEW_SERVERS.map(async (server) => {
+      const res = await fetch(BROWSER_PREVIEW_URL(server.address), {
+        signal: AbortSignal.timeout(8000),
+        cache: "no-store",
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as PreviewResponse;
+      const online = Boolean(data.online);
+      return {
+        ...server,
+        online,
+        playersOnline: online ? (data.players?.online ?? 0) : 0,
+        playersMax: online ? (data.players?.max ?? 0) : 0,
+        version: data.version?.name_raw ?? null,
+        latencyMs: null,
+      };
+    }),
+  );
+
+  // Все запросы упали — показываем ошибку, как и раньше.
+  if (results.every((r) => r.status === "rejected")) {
+    const first = results[0];
+    serversStatus.error =
+      first && first.status === "rejected"
+        ? first.reason instanceof Error
+          ? first.reason.message
+          : "Мониторинг недоступен"
+        : "Мониторинг недоступен";
+    return;
   }
+
+  // Отдельно упавший сервер помечается offline, остальные показывают реальный статус.
+  const servers: ServerStatus[] = results.map((r, i) =>
+    r.status === "fulfilled"
+      ? r.value
+      : { ...PREVIEW_SERVERS[i], online: false, playersOnline: 0, playersMax: 0, version: null, latencyMs: null },
+  );
+  applySnapshot({
+    onlineServers: servers.filter((s) => s.online).length,
+    totalServers: servers.length,
+    totalPlayers: servers.reduce((sum, s) => sum + s.playersOnline, 0),
+    maxPlayers: servers.reduce((sum, s) => sum + s.playersMax, 0),
+    servers,
+    updatedAt: Date.now(),
+  });
 }

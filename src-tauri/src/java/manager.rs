@@ -60,10 +60,29 @@ pub fn required_java_for_mc(mc_version: &str) -> u8 {
     }
 }
 
-/// Прямая бинарная ссылка Adoptium (редирект на .zip/.msi Temurin JRE).
+/// Платформенные имена ОС и архитектуры для API Adoptium.
+fn adoptium_os() -> &'static str {
+    match std::env::consts::OS {
+        "windows" => "windows",
+        "macos" => "mac",
+        _ => "linux",
+    }
+}
+
+fn adoptium_arch() -> &'static str {
+    match std::env::consts::ARCH {
+        "aarch64" => "aarch64",
+        _ => "x64",
+    }
+}
+
+/// Прямая бинарная ссылка Adoptium (редирект на Temurin JRE: .zip/.msi для
+/// Windows, .tar.gz для Linux и macOS).
 pub fn adoptium_download_url(java_major: u8) -> String {
     format!(
-        "https://api.adoptium.net/v3/binary/latest/{java_major}/ga/windows/x64/jre/hotspot/eclipse"
+        "https://api.adoptium.net/v3/binary/latest/{java_major}/ga/{}/{}/jre/hotspot/eclipse",
+        adoptium_os(),
+        adoptium_arch()
     )
 }
 
@@ -255,6 +274,155 @@ pub async fn check_java(mc_version: String) -> Result<JavaCheck, String> {
     })
 }
 
+/// Найти `bin/java.exe` внутри распакованной runtime-папки.
+pub fn find_java_exe(dir: &Path) -> Option<PathBuf> {
+    let names: [&str; 2] = if cfg!(windows) {
+        ["java.exe", "javaw.exe"]
+    } else {
+        ["java", "java"]
+    };
+    let direct = dir.join("bin").join(names[0]);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    let mut stack = vec![(dir.to_path_buf(), 0u8)];
+    while let Some((current, depth)) = stack.pop() {
+        if depth > 4 {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push((path, depth + 1));
+            } else if let Some(file) = path.file_name().and_then(|n| n.to_str()) {
+                if names.contains(&file) && path.is_file() {
+                    return Some(path);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn adoptium_zip_url(java_major: u8) -> String {
+    format!(
+        "https://api.adoptium.net/v3/binary/latest/{java_major}/ga/{}/{}/jre/hotspot/eclipse?project=jdk",
+        adoptium_os(),
+        adoptium_arch()
+    )
+}
+
+/// Скачать и распаковать Temurin JRE в `game_dir/runtimes/temurin-<major>`.
+/// Adoptium отдаёт zip на Windows и tar.gz на Linux/macOS — ссылка одна.
+pub async fn install_java_runtime(
+    game_dir: &Path,
+    java_major: u8,
+    state: &std::sync::Arc<crate::net::download::DownloadState>,
+    rep: &crate::core::progress::Reporter,
+) -> Result<PathBuf, String> {
+    let root = game_dir.join("runtimes").join(format!("temurin-{java_major}"));
+    if let Some(exe) = find_java_exe(&root) {
+        return Ok(exe);
+    }
+    std::fs::create_dir_all(&root).map_err(|err| format!("Не удалось создать папку runtimes: {err}"))?;
+    rep.launch(
+        crate::launch::progress::LaunchStatus::Downloading,
+        30,
+        format!("Скачивание Java {java_major} (Temurin JRE)…"),
+    );
+    let archive_name = if cfg!(windows) {
+        format!("temurin-{java_major}.zip")
+    } else {
+        format!("temurin-{java_major}.tar.gz")
+    };
+    let archive = root.join(&archive_name);
+    let url = adoptium_zip_url(java_major);
+    let client = crate::net::api::client(std::time::Duration::from_secs(600))?;
+    crate::net::download::download_to_file(
+        &client,
+        &url,
+        &archive,
+        None,
+        600 * 1024 * 1024,
+        state,
+    )
+    .await?;
+    rep.launch(
+        crate::launch::progress::LaunchStatus::Preparing,
+        55,
+        format!("Распаковка Java {java_major}…"),
+    );
+    let archive_clone = archive.clone();
+    let root_clone = root.clone();
+    let is_tar_gz = archive_name.ends_with(".tar.gz");
+    tokio::task::spawn_blocking(move || {
+        if is_tar_gz {
+            crate::core::versions::extract_tar_gz(&archive_clone, &root_clone)
+        } else {
+            crate::core::versions::extract_zip(&archive_clone, &root_clone, None, 1024 * 1024 * 1024)
+        }
+    })
+    .await
+    .map_err(|err| format!("Распаковка Java прервалась: {err}"))??;
+    let _ = std::fs::remove_file(&archive);
+    find_java_exe(&root).ok_or_else(|| {
+        format!("В скачанном архиве Java {java_major} не найден bin/java")
+    })
+}
+
+/// Подобрать или установить подходящую Java для версии Minecraft.
+pub async fn ensure_java_inner(
+    _app: &tauri::AppHandle,
+    mc: &str,
+    config: &crate::core::config::LauncherConfig,
+    state: &std::sync::Arc<crate::net::download::DownloadState>,
+    rep: &crate::core::progress::Reporter,
+    game_dir: &Path,
+) -> Result<PathBuf, String> {
+    let required = required_java_for_mc(mc);
+    let manual = config.java_path.trim();
+    if !manual.is_empty() {
+        let path = PathBuf::from(manual);
+        if path.is_file() {
+            return Ok(path);
+        }
+        return Err(format!("Указанная в настройках Java не найдена: {manual}"));
+    }
+    let installed = tokio::task::spawn_blocking(scan_java_inner)
+        .await
+        .map_err(|err| format!("Сканирование Java не завершилось: {err}"))?;
+    if let Some(found) = installed
+        .iter()
+        .filter(|install| install.version >= required)
+        .min_by_key(|install| install.version)
+    {
+        return Ok(PathBuf::from(&found.path));
+    }
+    if !config.auto_java {
+        return Err(format!(
+            "Java {required} не найдена, а автозагрузка Java отключена в настройках."
+        ));
+    }
+    install_java_runtime(game_dir, required, state, rep).await
+}
+
+/// Команда установки Java под версию Minecraft (кнопка в настройках).
+#[tauri::command]
+pub async fn install_java(
+    app: tauri::AppHandle,
+    mc_version: String,
+) -> Result<String, String> {
+    let config = crate::core::config::load_config_inner(&app);
+    let game_dir = PathBuf::from(&config.game_dir);
+    let state = std::sync::Arc::new(crate::net::download::DownloadState::default());
+    let rep = crate::core::progress::Reporter::new(app.clone());
+    let exe = install_java_runtime(&game_dir, required_java_for_mc(&mc_version), &state, &rep).await?;
+    Ok(exe.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,6 +465,13 @@ mod tests {
     #[test]
     fn adoptium_url_points_to_jre_binary() {
         let url = adoptium_download_url(21);
-        assert!(url.starts_with("https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jre/"));
+        let os = match std::env::consts::OS {
+            "windows" => "windows",
+            "macos" => "mac",
+            _ => "linux",
+        };
+        let expected = format!("https://api.adoptium.net/v3/binary/latest/21/ga/{os}/");
+        assert!(url.starts_with(&expected), "url = {url}");
+        assert!(url.contains("/jre/hotspot/eclipse"));
     }
 }

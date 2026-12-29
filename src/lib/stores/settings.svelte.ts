@@ -26,6 +26,14 @@ export interface LauncherConfig {
   windowHeight: number;
   /** Запускать лаунчер развёрнутым на весь экран. */
   fullscreen: boolean;
+  /** Игровой ник (отдельно от ника лаунчера; пусто — берётся ник аккаунта). */
+  gameNick: string;
+  /** Сворачивать лаунчер при запуске игры. */
+  minimizeOnLaunch: boolean;
+  /** Автоматически скачивать подходящую Java при запуске. */
+  autoJava: boolean;
+  /** URL сервера скинов для authlib-injector (пусто — не подключать). */
+  authlibUrl: string;
 }
 
 export const DEFAULT_CONFIG: LauncherConfig = {
@@ -43,6 +51,10 @@ export const DEFAULT_CONFIG: LauncherConfig = {
   windowWidth: 1280,
   windowHeight: 720,
   fullscreen: false,
+  gameNick: "",
+  minimizeOnLaunch: true,
+  autoJava: true,
+  authlibUrl: "",
 };
 
 const LS_KEY = "fenixcraft.launcher.config";

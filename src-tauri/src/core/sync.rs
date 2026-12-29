@@ -1,7 +1,10 @@
 //! Синхронизация файлов сборки с бекендом: манифест + SHA-256.
 //!
 //! Манифест (`GET {BACKEND}/manifest/{profile}`) описывает все файлы сборки
-//! (моды, конфиги, ресурс-паки). Перед записью на диск манифест проверяется
+//! (моды, конфиги, ресурс-паки). Официальные сборки v2 лежат на бекенде v1 под
+//! другими идентификаторами профилей, поэтому манифест запрашивается по
+//! backend-id (`backend_manifest_id`), а кеш и отчёты — по id сборки v2.
+//! Перед записью на диск манифест проверяется
 //! целиком (пути не выходят за пределы инстанса, у каждого файла есть хеш),
 //! затем файлы докачиваются параллельно (до 6 потоков) с проверкой размера
 //! и SHA-256. Настройки игрока (`config/`, `options.txt`) не перезаписываются,
@@ -79,6 +82,18 @@ fn check_profile(manifest: &Manifest, profile: &str) -> Result<(), String> {
             "манифест относится к другой сборке «{}»",
             manifest.profile
         ))
+    }
+}
+
+/// Официальные сборки v2 соответствуют профилям бекенда v1 под другими id:
+/// на сервере файлы лежат в `storage/<backend-id>`, и манифест отдаётся только
+/// под этим именем. Запрашиваем манифест по backend-id, а файл кеша и отчёты
+/// подписываем id сборки v2. Все остальные сборки запрашиваются под своим именем.
+fn backend_manifest_id(profile: &str) -> &str {
+    match profile {
+        "fenix-1.21.1" => "1.21.1-iris-neoforge",
+        "fenix-26.2" => "26.2-iris-neoforge",
+        other => other,
     }
 }
 
@@ -278,12 +293,13 @@ pub async fn sync_profile(app: AppHandle, profile: String) -> Result<SyncReport,
         .join("manifests");
     fs::create_dir_all(&cache_dir).map_err(|err| format!("Не удалось создать папку манифестов: {err}"))?;
     let cache = cache_dir.join(format!("{profile}.json"));
-    let url = format!("{base}/manifest/{profile}");
+    let manifest_id = backend_manifest_id(&profile);
+    let url = format!("{base}/manifest/{manifest_id}");
 
     let client = api::client(Duration::from_secs(20))?;
     let (manifest, fresh) = match fetch_manifest(&client, &url).await {
         Fetched::Manifest { manifest, body } => {
-            check_profile(&manifest, &profile)?;
+            check_profile(&manifest, manifest_id)?;
             validate_manifest(&manifest, &game_dir)?;
             let _ = fs::write(&cache, &body);
             (manifest, true)
@@ -301,7 +317,7 @@ pub async fn sync_profile(app: AppHandle, profile: String) -> Result<SyncReport,
         Fetched::Unreachable(reason) => {
             // Без бекенда сборки с модами не запускаем: игрок не должен зайти
             // на сервер с устаревшими файлами.
-            let Some(manifest) = load_cached_manifest(&profile, &cache) else {
+            let Some(manifest) = load_cached_manifest(manifest_id, &cache) else {
                 return Ok(SyncReport {
                     outcome: "unavailable",
                     downloaded: 0,
@@ -413,6 +429,14 @@ mod tests {
         let other = manifest(Vec::new());
         assert!(check_profile(&other, "p").is_ok());
         assert!(check_profile(&other, "another").is_err());
+    }
+
+    #[test]
+    fn official_builds_map_to_backend_profile_ids() {
+        assert_eq!(backend_manifest_id("fenix-1.21.1"), "1.21.1-iris-neoforge");
+        assert_eq!(backend_manifest_id("fenix-26.2"), "26.2-iris-neoforge");
+        // Локальные и модпаковые сборки запрашиваются под своим именем.
+        assert_eq!(backend_manifest_id("my-local-build"), "my-local-build");
     }
 
     #[test]

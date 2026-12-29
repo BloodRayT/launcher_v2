@@ -5,11 +5,12 @@
   // папка игры, память со шкалой, Java (автоподбор + проверка), окно (разрешение/fullscreen),
   // аргументы JVM.
   import { invoke, isTauri } from "@tauri-apps/api/core";
+  import { open } from "@tauri-apps/plugin-dialog";
   import { clearSettingsNotice, saveSettings, settings } from "#lib/stores/settings.svelte.ts";
   import { nav } from "#lib/stores/nav.svelte.ts";
   import { profile, setTelegramLinked } from "#lib/stores/profile.svelte.ts";
   import { launch } from "#lib/stores/launch.svelte.ts";
-  import { journalError, journalInfo } from "#lib/stores/journal.svelte.ts";
+  import { journal, journalError, journalInfo } from "#lib/stores/journal.svelte.ts";
   import { errorText } from "#lib/utils/platform.ts";
 
   interface UpdateAsset {
@@ -27,6 +28,8 @@
     pageUrl: string;
     publishedAt: string;
     assets: UpdateAsset[];
+    sha256?: string | null;
+    signature?: string | null;
   }
 
   interface JavaInstall {
@@ -51,6 +54,18 @@
   let javaCheck = $state<JavaCheck | null>(null);
   let javaBusy = $state(false);
   let telegramBusy = $state(false);
+  let installingJava = $state(false);
+  let feedbackText = $state("");
+  let feedbackBusy = $state(false);
+  let feedbackNotice = $state<string | null>(null);
+
+  /** Версия Minecraft выбранной сборки для подбора Java. */
+  const selectedMc = $derived.by(() => {
+    for (const token of launch.buildId.split(/[-_ /]/)) {
+      if (/^\d+(\.\d+)+$/.test(token)) return token;
+    }
+    return "1.21.1";
+  });
 
   const memoryHint = $derived(
     settings.config.memoryMb < 4096
@@ -89,7 +104,8 @@
     }
     updating = true;
     try {
-      updateInfo = await invoke<UpdateInfo>("check_update");
+      void invoke("cleanup_updates").catch(() => {});
+      updateInfo = await invoke<UpdateInfo>("check_update_prefer_server");
       if (updateInfo.updateAvailable) {
         updateNotice = `Доступно обновление: ${updateInfo.latest} (у вас ${updateInfo.current}).`;
         journalInfo("updater", `Найдено обновление ${updateInfo.current} → ${updateInfo.latest}`);
@@ -110,23 +126,26 @@
     downloadingAsset = asset.name;
     updateNotice = null;
     try {
-      const path = await invoke<string>("download_update", { url: asset.url, fileName: asset.name });
-      updateNotice = `Скачано: ${path}. Запустите установщик из папки обновлений.`;
+      const path = await invoke<string>("download_update_verified", {
+        url: asset.url,
+        fileName: asset.name,
+        sha256: updateInfo?.sha256 ?? null,
+      });
       journalInfo("updater", `Обновление скачано: ${asset.name}`);
+      updateNotice = `Скачано: ${asset.name}. Устанавливаем…`;
+      const mode = await invoke<string>("install_update", { path });
+      updateNotice =
+        mode === "portable"
+          ? "Обновление установлено — лаунчер перезапускается."
+          : mode === "manual"
+            ? `Файл сохранён: ${asset.name}. Откройте его, чтобы завершить установку.`
+            : "Запущена установка обновления — лаунчер закроется.";
+      journalInfo("updater", `Обновление установлено (${mode})`);
     } catch (err) {
       updateNotice = errorText(err, "Не удалось скачать обновление");
       journalError("updater", updateNotice);
     } finally {
       downloadingAsset = null;
-    }
-  }
-
-  async function openUpdatesFolder() {
-    if (!isTauri()) return;
-    try {
-      await invoke("open_updates_dir");
-    } catch (err) {
-      updateNotice = errorText(err, "Не удалось открыть папку обновлений");
     }
   }
 
@@ -139,7 +158,7 @@
     javaBusy = true;
     localNotice = null;
     try {
-      javaCheck = await invoke<JavaCheck>("check_java", { mcVersion: "1.21.1" });
+      javaCheck = await invoke<JavaCheck>("check_java", { mcVersion: selectedMc });
       if (javaCheck.recommended) {
         journalInfo("java", `Java ${javaCheck.recommended.versionString} (${javaCheck.recommended.vendor}) подходит для сборки`);
       } else {
@@ -152,8 +171,98 @@
     }
   }
 
-  function pickFolder() {
-    localNotice = "Системный выбор папки появится вместе с tauri-plugin-dialog — путь можно ввести вручную.";
+  async function pickFolder() {
+    if (!isTauri()) {
+      localNotice = "Выбор папки доступен только в приложении — путь можно ввести вручную.";
+      return;
+    }
+    try {
+      const picked = await open({ directory: true, multiple: false, title: "Папка игры" });
+      if (typeof picked === "string" && picked.trim()) {
+        settings.config.gameDir = picked;
+        localNotice = `Выбрана папка: ${picked}`;
+      }
+    } catch (err) {
+      localNotice = errorText(err, "Не удалось открыть диалог выбора папки");
+    }
+  }
+
+  async function pickJavaFile() {
+    if (!isTauri()) {
+      localNotice = "Выбор файла доступен только в приложении — путь можно ввести вручную.";
+      return;
+    }
+    try {
+      const picked = await open({
+        directory: false,
+        multiple: false,
+        title: "Выберите java.exe",
+        filters: [{ name: "Java", extensions: ["exe"] }],
+      });
+      if (typeof picked === "string" && picked.trim()) {
+        settings.config.javaPath = picked;
+        localNotice = `Выбрана Java: ${picked}`;
+      }
+    } catch (err) {
+      localNotice = errorText(err, "Не удалось открыть диалог выбора файла");
+    }
+  }
+
+  async function installJava() {
+    if (!isTauri()) return;
+    installingJava = true;
+    localNotice = null;
+    try {
+      const exe = await invoke<string>("install_java", { mcVersion: selectedMc });
+      settings.config.javaPath = exe;
+      localNotice = `Java установлена: ${exe}`;
+      journalInfo("java", `Java установлена: ${exe}`);
+      javaCheck = await invoke<JavaCheck>("check_java", { mcVersion: selectedMc });
+    } catch (err) {
+      localNotice = errorText(err, "Не удалось установить Java");
+      journalError("java", localNotice);
+    } finally {
+      installingJava = false;
+    }
+  }
+
+  async function sendFeedback() {
+    if (!isTauri()) {
+      feedbackNotice = "Отправка обращения доступна только в приложении.";
+      return;
+    }
+    const text = feedbackText.trim();
+    if (text.length < 5) {
+      feedbackNotice = "Опишите проблему подробнее (минимум 5 символов).";
+      return;
+    }
+    feedbackBusy = true;
+    feedbackNotice = null;
+    try {
+      const history = journal.entries.map((entry) => `${entry.time} ${entry.level} (${entry.source}): ${entry.message}`);
+      await invoke("feedback_send", { text, contact: null, history });
+      feedbackText = "";
+      feedbackNotice = "Обращение отправлено разработчику вместе с очищенным журналом.";
+      journalInfo("feedback", "Обращение отправлено");
+    } catch (err) {
+      feedbackNotice = errorText(err, "Сервер обратной связи недоступен — сохраните журнал и отправьте его вручную.");
+    } finally {
+      feedbackBusy = false;
+    }
+  }
+
+  async function saveFeedbackLog() {
+    if (!isTauri()) {
+      feedbackNotice = "Сохранение журнала доступно только в приложении.";
+      return;
+    }
+    try {
+      const history = journal.entries.map((entry) => `${entry.time} ${entry.level} (${entry.source}): ${entry.message}`);
+      const path = await invoke<string>("save_feedback_log", { history });
+      feedbackNotice = `Очищенный журнал сохранён: ${path}`;
+    } catch (err) {
+      feedbackNotice = errorText(err, "Не удалось сохранить журнал");
+    }
   }
 
   async function openGameFolder() {
@@ -218,13 +327,6 @@
             class="rounded-xl bg-coal-700 px-4 py-2.5 text-sm font-semibold text-sand-50 transition-colors hover:bg-coal-600 disabled:cursor-progress disabled:opacity-60"
           >
             {updating ? "Проверка…" : "Проверить обновления"}
-          </button>
-          <button
-            type="button"
-            onclick={() => void openUpdatesFolder()}
-            class="rounded-xl bg-coal-800 px-4 py-2.5 text-sm font-semibold text-sand-100 hover:bg-coal-700 hover:text-sand-50"
-          >
-            Папка обновлений
           </button>
           <label class="flex cursor-pointer items-center gap-2 text-sm text-sand-200">
             <input type="checkbox" bind:checked={settings.config.autoUpdate} class="h-4 w-4 accent-ember-400" />
@@ -376,6 +478,28 @@
           </div>
         </div>
 
+        <div>
+          <label for="settings-game-nick" class="mb-1.5 block text-xs font-semibold text-sand-300">
+            Игровой ник (отдельно от ника лаунчера)
+          </label>
+          <input
+            id="settings-game-nick"
+            bind:value={settings.config.gameNick}
+            maxlength="16"
+            spellcheck="false"
+            placeholder="Пусто — ник аккаунта"
+            class="glass-input w-full max-w-md rounded-xl px-4 py-2.5 text-sm text-sand-50 placeholder:text-sand-500/60"
+          />
+          <p class="mt-1.5 text-xs text-sand-500">
+            Подставляется в игру вместо ника лаунчера (удобно для офлайн-режима и второго профиля).
+          </p>
+        </div>
+
+        <label class="flex cursor-pointer items-center gap-2 text-xs text-sand-200">
+          <input type="checkbox" bind:checked={settings.config.minimizeOnLaunch} class="h-4 w-4 accent-ember-400" />
+          Сворачивать лаунчер при запуске игры
+        </label>
+
         <!-- Память со шкалой -->
         <div>
           <label for="settings-memory" class="mb-1.5 block text-xs font-semibold text-sand-300">
@@ -424,7 +548,7 @@
             />
             <button
               type="button"
-              onclick={pickFolder}
+              onclick={() => void pickJavaFile()}
               class="shrink-0 rounded-xl bg-coal-700 px-4 py-2.5 text-sm font-semibold text-sand-50 hover:bg-coal-600"
             >
               Обзор…
@@ -441,6 +565,10 @@
           <p class="mt-2 text-xs text-sand-500">
             Оставьте пустым: лаунчер сам выберет Java под версию Minecraft (1.21.x → Java 21, 26.x → Java 25).
           </p>
+          <label class="mt-2 flex cursor-pointer items-center gap-2 text-xs text-sand-200">
+            <input type="checkbox" bind:checked={settings.config.autoJava} class="h-4 w-4 accent-ember-400" />
+            Автоматически скачивать подходящую Java при запуске
+          </label>
           {#if javaCheck}
             <div class="mt-2 rounded-xl border border-white/10 bg-coal-800/70 p-3 text-xs">
               {#if javaCheck.recommended}
@@ -454,6 +582,14 @@
                 {#if javaCheck.downloadUrl}
                   <p class="mt-1 font-mono text-[10px] break-all text-sand-500">{javaCheck.downloadUrl}</p>
                 {/if}
+                <button
+                  type="button"
+                  disabled={installingJava}
+                  onclick={() => void installJava()}
+                  class="mt-2 rounded-lg bg-ember-500/20 px-3 py-1.5 text-[11px] font-semibold text-ember-200 transition-colors hover:bg-ember-500/30 disabled:cursor-progress disabled:opacity-60"
+                >
+                  {installingJava ? "Установка Java…" : `Установить Java ${javaCheck.required} автоматически`}
+                </button>
               {/if}
             </div>
           {/if}
@@ -488,6 +624,22 @@
           />
           <p class="mt-2 text-xs text-sand-500">
             Нужен только для расширенной интеграции Ely.by; для входа по логину/паролю не требуется.
+          </p>
+        </div>
+
+        <div>
+          <label for="settings-authlib" class="mb-1.5 block text-xs font-semibold text-sand-300">
+            Сервер скинов (authlib-injector)
+          </label>
+          <input
+            id="settings-authlib"
+            bind:value={settings.config.authlibUrl}
+            spellcheck="false"
+            placeholder="https://example.com/api/yggdrasil (пусто — выключено)"
+            class="glass-input w-full rounded-xl px-4 py-2.5 text-sm text-sand-50 placeholder:text-sand-500/60"
+          />
+          <p class="mt-1.5 text-xs text-sand-500">
+            Подключает authlib-injector при запуске, чтобы в игре отображались скины выбранного сервера.
           </p>
         </div>
 
@@ -549,6 +701,41 @@
           >
             Написать разработчику (QR)
           </button>
+        </div>
+        <div class="mt-4 border-t border-white/10 pt-4">
+          <h3 class="text-xs font-semibold text-sand-300">Обратная связь</h3>
+          <p class="mt-1 text-[11px] text-sand-500">
+            Опишите проблему — к обращению приложится очищенный журнал лаунчера и последние ошибки игры (без личных данных).
+          </p>
+          <textarea
+            bind:value={feedbackText}
+            rows="3"
+            maxlength="5000"
+            placeholder="Что случилось?"
+            class="glass-input mt-2 w-full resize-y rounded-xl px-4 py-2.5 text-sm text-sand-50 placeholder:text-sand-500/60"
+          ></textarea>
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={feedbackBusy}
+              onclick={() => void sendFeedback()}
+              class="rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-4 py-2 text-sm font-bold text-amber-950 transition hover:brightness-105 disabled:cursor-progress disabled:opacity-60"
+            >
+              {feedbackBusy ? "Отправка…" : "Отправить"}
+            </button>
+            <button
+              type="button"
+              onclick={() => void saveFeedbackLog()}
+              class="rounded-xl bg-coal-700 px-4 py-2 text-xs font-semibold text-sand-50 transition-colors hover:bg-coal-600"
+            >
+              Сохранить очищенный журнал
+            </button>
+          </div>
+          {#if feedbackNotice}
+            <p class="mt-2 rounded-xl border border-ember-400/30 bg-ember-500/10 px-3 py-2 text-xs text-ember-200" role="status">
+              {feedbackNotice}
+            </p>
+          {/if}
         </div>
       </div>
     </div>

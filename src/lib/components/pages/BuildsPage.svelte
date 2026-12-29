@@ -1,11 +1,15 @@
 <script lang="ts">
   // Раздел «Сборки»: каталог сообщества FenixCraft и поиск сборок на Modrinth
   // (фильтры по версии/загрузчику/категории, сортировка, страницы и «Показать ещё»).
+  import { onMount } from "svelte";
+  import { invoke, isTauri } from "@tauri-apps/api/core";
+  import { open } from "@tauri-apps/plugin-dialog";
   import { COMMUNITY_BUILDS, type CommunityBuild } from "#lib/data/catalog.ts";
-  import { BUILDS, launch } from "#lib/stores/launch.svelte.ts";
+  import { BUILDS, launch, refreshProfiles, selectBuild as pickLaunchBuild } from "#lib/stores/launch.svelte.ts";
   import { go } from "#lib/stores/nav.svelte.ts";
-  import { journalInfo, journalWarn } from "#lib/stores/journal.svelte.ts";
-  import { openExternal } from "#lib/utils/platform.ts";
+  import { journalError, journalInfo, journalWarn } from "#lib/stores/journal.svelte.ts";
+  import { errorText, openExternal } from "#lib/utils/platform.ts";
+  import ProfileManager from "#lib/components/pages/ProfileManager.svelte";
 
   type ModrinthHit = {
     project_id: string;
@@ -85,13 +89,120 @@
     { id: "technology", label: "Технологии" },
   ];
 
-  let tab = $state<"community" | "modrinth">("community");
+  let tab = $state<"community" | "modrinth" | "profiles">("community");
   let selectedId = $state<string | null>(null);
 
   // --- Сообщество FenixCraft ---
   let communityQuery = $state("");
   let communitySort = $state<"rating" | "downloads" | "name">("rating");
   let installNotice = $state<string | null>(null);
+  let communityList = $state<CommunityBuild[]>(COMMUNITY_BUILDS);
+  let communityFromServer = $state(false);
+  let installingBuild = $state(false);
+
+  // --- Установка сборок (Modrinth / .mrpack) ---
+  let installingProject = $state<string | null>(null);
+  let mrInstallNotice = $state<string | null>(null);
+
+  /** Сборки сообщества с бекенда `/api/launcher/modpacks`; при недоступности — локальный каталог. */
+  async function loadCommunityPacks() {
+    if (!isTauri()) return;
+    try {
+      const res = await invoke<unknown>("list_community_packs", { query: null, mcVersion: null });
+      const raw = Array.isArray(res)
+        ? res
+        : res && typeof res === "object" && Array.isArray((res as { packs?: unknown[] }).packs)
+          ? (res as { packs: unknown[] }).packs
+          : res && typeof res === "object" && Array.isArray((res as { items?: unknown[] }).items)
+            ? (res as { items: unknown[] }).items
+            : null;
+      if (!raw || raw.length === 0) return;
+      const mapped: CommunityBuild[] = raw
+        .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+        .map((item, index) => {
+          const name = String(item.name ?? item.title ?? `Сборка #${index + 1}`);
+          return {
+            id: String(item.id ?? index),
+            name,
+            letter: name.slice(0, 1).toUpperCase(),
+            author: String(item.author ?? item.owner ?? "FenixCraft"),
+            minecraft: String(item.mc ?? item.mc_version ?? item.minecraft ?? "—"),
+            loader: String(item.loader ?? "vanilla"),
+            modsCount: Number(item.mods_count ?? item.modsCount ?? 0),
+            updated: String(item.updated ?? item.updated_at ?? ""),
+            rating: Number(item.rating ?? 0),
+            reviews: Number(item.reviews ?? 0),
+            downloads: String(item.downloads ?? 0),
+            description: String(item.description ?? ""),
+            tags: Array.isArray(item.tags) ? item.tags.map(String).slice(0, 6) : [],
+            mods: Array.isArray(item.mods) ? item.mods.map(String).slice(0, 32) : [],
+          };
+        });
+      if (mapped.length > 0) {
+        communityList = mapped;
+        communityFromServer = true;
+        journalInfo("builds", `Каталог сообщества загружен с сервера: ${mapped.length} сборок`);
+      }
+    } catch {
+      // бекенд каталога недоступен — остаёмся на локальном каталоге
+    }
+  }
+
+  onMount(() => {
+    void loadCommunityPacks();
+  });
+
+  async function installModrinthPack(hit: ModrinthHit) {
+    if (installingProject) return;
+    installingProject = hit.project_id;
+    mrInstallNotice = null;
+    try {
+      const profile = await invoke<{ name: string }>("install_modrinth_modpack", {
+        projectId: hit.project_id,
+        versionId: null,
+      });
+      await refreshProfiles();
+      mrInstallNotice = `Сборка «${profile.name}» установлена — откройте вкладку «Мои сборки», чтобы играть или добавить моды.`;
+      journalInfo("builds", `Modrinth: установлен модпак ${hit.title}`);
+    } catch (err) {
+      mrInstallNotice = errorText(err, "Не удалось установить модпак");
+      journalError("builds", `Установка ${hit.title}: ${mrInstallNotice}`);
+    } finally {
+      installingProject = null;
+    }
+  }
+
+  async function installMrpackFile() {
+    if (!isTauri()) {
+      mrInstallNotice = "Установка .mrpack доступна только в приложении.";
+      return;
+    }
+    try {
+      const picked = await open({
+        multiple: false,
+        title: "Выберите файл .mrpack",
+        filters: [{ name: "Modrinth Modpack", extensions: ["mrpack"] }],
+      });
+      if (typeof picked !== "string" || !picked.trim()) return;
+      installingProject = "__file__";
+      mrInstallNotice = null;
+      const contents = await invoke<{ name: string; mc: string; loader: string; files: { clientUnsupported: boolean }[]; overrides: string[] }>(
+        "inspect_mrpack",
+        { source: picked },
+      );
+      const files = contents.files.filter((f) => !f.clientUnsupported).length;
+      journalInfo("builds", `.mrpack: «${contents.name}», MC ${contents.mc}, ${contents.loader}, файлов ${files}, overrides ${contents.overrides.length}`);
+      const profile = await invoke<{ name: string }>("install_mrpack", { source: picked });
+      await refreshProfiles();
+      mrInstallNotice = `Сборка «${profile.name}» установлена (файлов: ${files}).`;
+      journalInfo("builds", `.mrpack установлен: ${profile.name}`);
+    } catch (err) {
+      mrInstallNotice = errorText(err, "Не удалось установить .mrpack");
+      journalError("builds", mrInstallNotice);
+    } finally {
+      installingProject = null;
+    }
+  }
 
   // --- Отзывы (локальные, до подключения API) ---
   type Review = { id: number; buildId: string; author: string; rating: number; date: string; text: string };
@@ -127,7 +238,7 @@
 
   const filteredCommunity = $derived.by(() => {
     const q = communityQuery.trim().toLowerCase();
-    const list = COMMUNITY_BUILDS.filter(
+    const list = communityList.filter(
       (b) =>
         !q ||
         b.name.toLowerCase().includes(q) ||
@@ -141,7 +252,7 @@
     return sorted;
   });
 
-  const selected = $derived(COMMUNITY_BUILDS.find((b) => b.id === selectedId) ?? null);
+  const selected = $derived(communityList.find((b) => b.id === selectedId) ?? null);
   const selectedReviews = $derived(reviews.filter((r) => r.buildId === selectedId));
   const currentAuthor = $derived(launch.accountMode === "ely" ? launch.elyNick : launch.offlineNick);
 
@@ -152,7 +263,12 @@
   /** Сортировка загруженных результатов: Modrinth отдаёт только по убыванию, поэтому
    *  «По возрастанию» упорядочивает текущую выдачу на клиенте. */
   const displayedModrinthHits = $derived.by(() => {
-    if (modrinthOrder === "desc") return modrinthHits;
+    const sortable = modrinthSort !== "relevance" || modrinthOrder === "asc";
+    if (!sortable) return modrinthHits;
+    // В приложении поиск идёт через Rust-команду без параметра index —
+    // сортируем выдачу локально в обе стороны.
+    if (modrinthOrder === "desc" && !isTauri()) return modrinthHits;
+    const sign = modrinthOrder === "desc" ? -1 : 1;
     const metric = (hit: ModrinthHit): number | string => {
       if (modrinthSort === "downloads") return hit.downloads;
       if (modrinthSort === "follows") return hit.follows;
@@ -163,8 +279,8 @@
     return [...modrinthHits].sort((a, b) => {
       const va = metric(a);
       const vb = metric(b);
-      if (typeof va === "number" && typeof vb === "number") return va - vb;
-      return String(va).localeCompare(String(vb), "ru");
+      if (typeof va === "number" && typeof vb === "number") return (va - vb) * sign;
+      return String(va).localeCompare(String(vb), "ru") * sign;
     });
   });
 
@@ -201,18 +317,35 @@
     installNotice = null;
   }
 
-  function installBuild(build: CommunityBuild) {
+  async function installBuild(build: CommunityBuild) {
     installNotice = null;
     const target = BUILDS.find((b) => b.id === build.id);
     if (target) {
-      launch.buildId = target.id;
+      pickLaunchBuild(target.id);
       journalInfo("builds", `Выбрана сборка для запуска: ${target.name}`);
       selectedId = null;
       go("play");
       return;
     }
-    installNotice = `Установка сборки «${build.name}» появится вместе с менеджером сборок (загрузчик и распаковка модов).`;
-    journalWarn("builds", `Установка «${build.name}» пока недоступна: менеджер сборок в разработке`);
+    if (!isTauri() || !communityFromServer || !/^\d+$/.test(build.id)) {
+      installNotice =
+        "Каталог сборок сообщества на сервере пока недоступен — сборка не может быть установлена. Доступны официальные сборки и Modrinth.";
+      journalWarn("builds", `Сборка «${build.name}» недоступна: бекенд каталога сообщества не подключён`);
+      return;
+    }
+    installingBuild = true;
+    try {
+      const profile = await invoke<{ name: string }>("install_community_pack", { id: Number(build.id) });
+      await refreshProfiles();
+      journalInfo("builds", `Сборка сообщества «${profile.name}» установлена`);
+      selectedId = null;
+      tab = "profiles";
+    } catch (err) {
+      installNotice = errorText(err, "Не удалось установить сборку сообщества");
+      journalWarn("builds", installNotice);
+    } finally {
+      installingBuild = false;
+    }
   }
 
   function submitReview() {
@@ -256,6 +389,16 @@
   }
 
   async function fetchModrinth(offset: number): Promise<{ hits: ModrinthHit[]; total_hits: number }> {
+    if (isTauri()) {
+      const res = await invoke<{ hits: ModrinthHit[]; total: number }>("search_mrpack", {
+        query: modrinthQuery.trim(),
+        mcVersion: modrinthVersion || null,
+        loader: modrinthLoader || null,
+        offset,
+        limit: MODRINTH_PAGE_SIZE,
+      });
+      return { hits: res.hits ?? [], total_hits: res.total ?? 0 };
+    }
     const res = await fetch(`https://api.modrinth.com/v2/search?${buildModrinthParams(offset).toString()}`, {
       signal: AbortSignal.timeout(12000),
       headers: { Accept: "application/json" },
@@ -350,10 +493,11 @@
     void searchModrinth();
   }
 
-  function switchTab(next: "community" | "modrinth") {
+  function switchTab(next: "community" | "modrinth" | "profiles") {
     tab = next;
     selectedId = null;
     if (next === "modrinth" && !modrinthLoaded && !modrinthLoading) void searchModrinth();
+    if (next === "profiles") void refreshProfiles();
   }
 
   function openModrinthProject(hit: ModrinthHit) {
@@ -411,10 +555,11 @@
           </div>
           <button
             type="button"
-            onclick={() => installBuild(selected)}
-            class="shrink-0 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-3 text-sm font-bold text-amber-950 transition hover:brightness-105"
+            onclick={() => void installBuild(selected)}
+            disabled={installingBuild}
+            class="shrink-0 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-3 text-sm font-bold text-amber-950 transition hover:brightness-105 disabled:cursor-progress disabled:opacity-60"
           >
-            Установить сборку
+            {installingBuild ? "Установка…" : "Установить сборку"}
           </button>
         </div>
         {#if installNotice}
@@ -491,9 +636,12 @@
     <div class="mb-3 flex shrink-0 items-center gap-2">
       <button type="button" class={tabClass(tab === "community")} onclick={() => switchTab("community")}>Сообщество FenixCraft</button>
       <button type="button" class={tabClass(tab === "modrinth")} onclick={() => switchTab("modrinth")}>Modrinth</button>
+      <button type="button" class={tabClass(tab === "profiles")} onclick={() => switchTab("profiles")}>Мои сборки</button>
     </div>
 
-    {#if tab === "community"}
+    {#if tab === "profiles"}
+      <ProfileManager />
+    {:else if tab === "community"}
       <div class="mb-3 flex shrink-0 flex-wrap items-center gap-2">
         <input bind:value={communityQuery} placeholder="Название сборки, автор или тег" class={inputClass} />
         <select bind:value={communitySort} class={selectClass} aria-label="Сортировка">
@@ -502,6 +650,14 @@
           <option value="name">По названию</option>
         </select>
       </div>
+
+      {#if communityFromServer}
+        <p class="mb-2 shrink-0 text-[11px] text-sand-500">Каталог загружен с сервера FenixCraft.</p>
+      {:else}
+        <p class="mb-2 shrink-0 text-[11px] text-sand-500">
+          Каталог сообщества на сервере пока не развёрнут — показаны официальные сборки FenixCraft.
+        </p>
+      {/if}
 
       <div class="thin-scroll min-h-0 flex-1 space-y-2 overflow-y-auto pr-2">
         {#each filteredCommunity as build (build.id)}
@@ -598,7 +754,22 @@
         >
           Сбросить
         </button>
+        <button
+          type="button"
+          onclick={() => void installMrpackFile()}
+          disabled={installingProject !== null}
+          class="rounded-xl bg-coal-800 px-4 py-2.5 text-xs font-semibold text-sand-200 transition-colors hover:bg-coal-700 hover:text-sand-50 disabled:cursor-progress disabled:opacity-60"
+          title="Установить модпак .mrpack с компьютера"
+        >
+          {installingProject === "__file__" ? "Установка .mrpack…" : "Установить .mrpack из файла…"}
+        </button>
       </div>
+
+      {#if mrInstallNotice}
+        <p class="mb-2 shrink-0 rounded-xl border border-ember-400/30 bg-ember-500/10 px-3 py-2 text-xs text-ember-200" role="status">
+          {mrInstallNotice}
+        </p>
+      {/if}
 
       {#if modrinthError && modrinthHits.length === 0}
         <div class="glass rounded-2xl p-5 text-sm text-sand-200">
@@ -623,13 +794,13 @@
           {/if}
           <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
             {#each displayedModrinthHits as hit (hit.project_id)}
-              <button
-                type="button"
-                onclick={() => openModrinthProject(hit)}
-                class="glass glass-hover flex flex-col rounded-2xl p-4 text-left"
-                title="Открыть на Modrinth"
-              >
-                <div class="flex items-start gap-3">
+              <div class="glass glass-hover flex flex-col rounded-2xl p-4 text-left">
+                <button
+                  type="button"
+                  onclick={() => openModrinthProject(hit)}
+                  class="flex items-start gap-3 text-left"
+                  title="Открыть на Modrinth"
+                >
                   {#if hit.icon_url}
                     <img src={hit.icon_url} alt="" class="h-11 w-11 shrink-0 rounded-xl object-cover" loading="lazy" />
                   {:else}
@@ -641,13 +812,21 @@
                     <div class="truncate text-sm font-bold text-sand-50">{hit.title}</div>
                     <div class="truncate text-[11px] text-sand-500">от {hit.author}</div>
                   </div>
-                </div>
+                </button>
                 <p class="mt-2 line-clamp-2 min-h-[2rem] text-xs leading-relaxed text-sand-300">{hit.description}</p>
                 <div class="mt-2 flex items-center gap-3 text-[11px] text-sand-400">
                   <span>↓ {formatCount(hit.downloads)}</span>
                   <span>♥ {formatCount(hit.follows)}</span>
+                  <button
+                    type="button"
+                    onclick={() => void installModrinthPack(hit)}
+                    disabled={installingProject !== null}
+                    class="ml-auto shrink-0 rounded-lg bg-ember-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-ember-200 transition-colors hover:bg-ember-500/30 disabled:cursor-progress disabled:opacity-60"
+                  >
+                    {installingProject === hit.project_id ? "Установка…" : "Установить"}
+                  </button>
                 </div>
-              </button>
+              </div>
             {/each}
           </div>
           {#if modrinthHits.length === 0}

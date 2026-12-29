@@ -2,15 +2,17 @@
   import { onMount } from "svelte";
   import {
     BUILDS,
-    DEFAULT_JVM_ARGS,
     SERVERS,
     checkBuildJava,
     currentBuild,
     currentServer,
     initLaunchStore,
+    installProfile,
     isLaunchBusy,
     launch,
+    selectBuild,
     startLaunch,
+    stopGame,
     syncBuild,
     type JavaCheckResult,
   } from "#lib/stores/launch.svelte.ts";
@@ -18,7 +20,7 @@
 
   // Split-кнопка «Играть»:
   //  — левая часть запускает выбранный профиль (invoke launch_profile → события launch-progress);
-  //  — правая ▾ открывает попап параметров: сборка, сервер, JVM-аргументы, профиль (Ely.by / офлайн).
+  //  — правая ▾ открывает попап параметров: сборка (с авто-подключением её сервера) и сервер.
 
   let rootEl: HTMLDivElement | undefined = $state();
   let menuBtnEl: HTMLButtonElement | undefined = $state();
@@ -65,6 +67,18 @@
       javaCheck = await checkBuildJava(buildId);
     } finally {
       javaChecking = false;
+    }
+  }
+
+  async function handleInstall() {
+    if (syncing) return;
+    syncing = true;
+    syncNote = null;
+    try {
+      const ok = await installProfile(build.id);
+      syncNote = ok ? "Сборка установлена и готова к запуску." : "Не удалось установить сборку — подробности в журнале.";
+    } finally {
+      syncing = false;
     }
   }
 
@@ -174,6 +188,18 @@
         <span>{playLabel}</span>
       </button>
 
+      <!-- Отмена запуска / остановка игры -->
+      {#if busy || launch.status === "running"}
+        <button
+          type="button"
+          onclick={() => void stopGame()}
+          class="glass glass-hover grid h-16 place-items-center rounded-2xl px-4 text-sm font-semibold text-sand-200 transition-colors hover:text-offline"
+          title={launch.status === "running" ? "Остановить игру" : "Отменить запуск"}
+        >
+          {launch.status === "running" ? "Остановить" : "Отмена"}
+        </button>
+      {/if}
+
       <!-- Правая часть: параметры запуска -->
       <button
         bind:this={menuBtnEl}
@@ -226,7 +252,7 @@
               type="button"
               role="radio"
               aria-checked={launch.buildId === option.id}
-              onclick={() => (launch.buildId = option.id)}
+              onclick={() => selectBuild(option.id)}
               class="flex w-full items-center gap-2.5 rounded-xl border px-2.5 py-2 text-left transition-colors {launch.buildId ===
               option.id
                 ? 'border-ember-400/55 bg-ember-500/12'
@@ -297,11 +323,22 @@
               </button>
             {/if}
           {/if}
+          {#if !build.installed}
+            <button
+              type="button"
+              onclick={() => void handleInstall()}
+              disabled={syncing}
+              class="ml-auto shrink-0 rounded-lg bg-ember-500/20 px-2 py-1 text-[10px] font-semibold text-ember-200 transition-colors hover:bg-ember-500/30 disabled:cursor-progress disabled:opacity-60"
+              title="Скачать Minecraft, загрузчик и библиотеки для сборки"
+            >
+              {syncing ? "Установка…" : "Установить"}
+            </button>
+          {/if}
           <button
             type="button"
             onclick={() => void handleSync()}
             disabled={syncing}
-            class="ml-auto shrink-0 rounded-lg bg-coal-700/80 px-2 py-1 text-[10px] font-semibold text-sand-300 transition-colors hover:bg-coal-600 hover:text-sand-50 disabled:cursor-progress disabled:opacity-60"
+            class="{build.installed ? 'ml-auto' : ''} shrink-0 rounded-lg bg-coal-700/80 px-2 py-1 text-[10px] font-semibold text-sand-300 transition-colors hover:bg-coal-600 hover:text-sand-50 disabled:cursor-progress disabled:opacity-60"
             title="Скачать моды, конфиги, ресурс-паки и шейдеры сборки с сервера"
           >
             {syncing ? "Синхронизация…" : "Синхронизировать"}
@@ -313,7 +350,7 @@
 
         <!-- Сервер -->
         <p class="mb-1.5 mt-3.5 text-[10px] font-bold tracking-[0.14em] text-sand-500 uppercase">Сервер</p>
-        <div class="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Сервер">
+        <div class="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Сервер">
           {#each SERVERS as option (option.id)}
             <button
               type="button"
@@ -336,94 +373,6 @@
             Одиночный мир — без подключения к серверу
           {/if}
         </p>
-
-        <!-- JVM-аргументы -->
-        <div class="mb-1.5 mt-3.5 flex items-center justify-between">
-          <label for="launch-jvm-args" class="text-[10px] font-bold tracking-[0.14em] text-sand-500 uppercase">
-            JVM-аргументы
-          </label>
-          <button
-            type="button"
-            onclick={() => (launch.jvmArgs = DEFAULT_JVM_ARGS)}
-            class="text-[10px] font-semibold text-sand-500 transition-colors hover:text-ember-300"
-          >
-            Сбросить
-          </button>
-        </div>
-        <input
-          id="launch-jvm-args"
-          type="text"
-          bind:value={launch.jvmArgs}
-          spellcheck="false"
-          autocomplete="off"
-          placeholder={DEFAULT_JVM_ARGS}
-          class="glass-input w-full rounded-xl px-3 py-2 font-mono text-[11px] leading-5 text-sand-50 placeholder:text-sand-500/60"
-        />
-
-        <!-- Профиль -->
-        <p class="mb-1.5 mt-3.5 text-[10px] font-bold tracking-[0.14em] text-sand-500 uppercase">Профиль</p>
-        <div
-          class="grid grid-cols-2 gap-1 rounded-xl border border-white/5 bg-coal-950/50 p-1"
-          role="radiogroup"
-          aria-label="Тип аккаунта"
-        >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={launch.accountMode === "ely"}
-            onclick={() => (launch.accountMode = "ely")}
-            class="rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors {launch.accountMode === 'ely'
-              ? 'bg-ember-500/20 text-sand-50 shadow-[inset_0_0_0_1px_rgb(255_138_30_/_0.4)]'
-              : 'text-sand-500 hover:text-sand-300'}"
-          >
-            Ely.by
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={launch.accountMode === "offline"}
-            onclick={() => (launch.accountMode = "offline")}
-            class="rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors {launch.accountMode === 'offline'
-              ? 'bg-ember-500/20 text-sand-50 shadow-[inset_0_0_0_1px_rgb(255_138_30_/_0.4)]'
-              : 'text-sand-500 hover:text-sand-300'}"
-          >
-            Офлайн
-          </button>
-        </div>
-
-        {#if launch.accountMode === "ely"}
-          <div class="mt-2 flex items-center gap-2.5 rounded-xl border border-white/5 bg-coal-950/35 px-2.5 py-2">
-            <div
-              class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-ember-400 to-ember-600 text-xs font-bold text-white"
-            >
-              {launch.elyNick.slice(0, 1).toUpperCase()}
-            </div>
-            <div class="min-w-0 flex-1">
-              <p class="truncate text-[13px] font-semibold text-sand-50">{launch.elyNick}</p>
-              <p class="truncate text-[11px] text-sand-500">Аккаунт Ely.by · скин и плащ</p>
-            </div>
-            <span class="flex shrink-0 items-center gap-1 text-[10px] font-semibold text-online">
-              <span class="h-1.5 w-1.5 rounded-full bg-online"></span>
-              вход
-            </span>
-          </div>
-        {:else}
-          <div class="mt-2">
-            <input
-              type="text"
-              bind:value={launch.offlineNick}
-              maxlength="16"
-              spellcheck="false"
-              autocomplete="off"
-              placeholder="Ник (3–16 символов)"
-              aria-label="Ник для офлайн-профиля"
-              class="glass-input w-full rounded-xl px-3 py-2 text-xs text-sand-50 placeholder:text-sand-500/60"
-            />
-            <p class="mt-1.5 text-[11px] leading-snug text-sand-500">
-              Пиратский профиль: ник и скин хранятся локально, без входа в аккаунт.
-            </p>
-          </div>
-        {/if}
       </div>
     {/if}
   </div>

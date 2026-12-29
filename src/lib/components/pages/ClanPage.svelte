@@ -6,6 +6,7 @@
     CLAN_CREATE_COST,
     allClans,
     createClan,
+    deleteClan,
     joinClan,
     leaveClan,
     postClanMessage,
@@ -114,6 +115,16 @@
           >
             Выйти из клана
           </button>
+          {#if myClan.createdBy === author}
+            <button
+              type="button"
+              onclick={() => deleteClan(myClan.id, author)}
+              class="mt-2 w-full rounded-xl border border-offline/30 bg-offline/10 px-4 py-2.5 text-sm font-semibold text-offline transition-colors hover:bg-offline/20"
+              title="Id клана крепится за создателем — удалить может только он"
+            >
+              Удалить клан
+            </button>
+          {/if}
         {:else}
           <h2 class="text-sm font-bold text-sand-50">Создать клан</h2>
           <p class="mt-1.5 text-xs leading-relaxed text-sand-400">
@@ -298,7 +309,16 @@
             <span class="text-xs text-sand-200 tabular-nums">{clan.members} из {clan.maxMembers}</span>
             <span class="text-right text-xs font-semibold text-sand-50 tabular-nums">{clan.wins}</span>
             <span class="text-right text-xs font-semibold text-sand-50 tabular-nums">{clan.points}</span>
-            {#if clan.joined}
+            {#if clan.createdBy === author}
+              <button
+                type="button"
+                onclick={() => deleteClan(clan.id, author)}
+                class="rounded-lg border border-offline/30 bg-offline/10 px-2 py-1.5 text-[11px] font-semibold text-offline hover:bg-offline/20"
+                title="Клан создан вами — его можно удалить"
+              >
+                Удалить
+              </button>
+            {:else if clan.joined}
               <button
                 type="button"
                 onclick={() => leaveClan()}
@@ -318,7 +338,13 @@
           </div>
         {/each}
         {#if filteredClans.length === 0}
-          <p class="py-8 text-center text-sm text-sand-500">Кланы по запросу не найдены.</p>
+          {#if query.trim()}
+            <p class="py-8 text-center text-sm text-sand-500">Кланы по запросу не найдены.</p>
+          {:else}
+            <p class="py-8 text-center text-sm text-sand-500">
+              Пока кланов нет. Создайте первый на вкладке «Мой клан» — id клана крепится за его создателем.
+            </p>
+          {/if}
         {/if}
       </div>
 

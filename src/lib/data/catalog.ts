@@ -19,6 +19,7 @@ export interface CommunityBuild {
   mods: string[];
 }
 
+// Официальные сборки FenixCraft (NeoForge + Iris). Скриншот-пачка: оставить только две.
 export const COMMUNITY_BUILDS: CommunityBuild[] = [
   {
     id: "fenix-1.21.1",
@@ -26,7 +27,7 @@ export const COMMUNITY_BUILDS: CommunityBuild[] = [
     letter: "F",
     author: "FenixCraft",
     minecraft: "1.21.1",
-    loader: "NeoForge",
+    loader: "NeoForge + Iris",
     modsCount: 68,
     updated: "28.12.2026",
     rating: 5.0,
@@ -55,84 +56,38 @@ export const COMMUNITY_BUILDS: CommunityBuild[] = [
     ],
   },
   {
-    id: "fenix-classic-1.20.1",
-    name: "FenixCraft Classic",
-    letter: "C",
+    id: "fenix-26.2",
+    name: "FenixCraft 26.2",
+    letter: "F",
     author: "FenixCraft",
-    minecraft: "1.20.1",
-    loader: "Forge",
-    modsCount: 42,
-    updated: "20.12.2026",
-    rating: 4.9,
-    reviews: 11,
-    downloads: "1.2K",
-    description: "Старая ветка сборки с привычными модами и мирами сообщества.",
-    tags: ["Выживание", "Классика"],
-    mods: ["Create", "Mekanism", "Thermal Series", "JEI", "Jade", "Quark", "Alex's Mobs"],
-  },
-  {
-    id: "vanilla-1.21.1",
-    name: "Чистый Minecraft",
-    letter: "Ч",
-    author: "FenixCraft",
-    minecraft: "1.21.1",
-    loader: "Vanilla",
-    modsCount: 0,
+    minecraft: "26.2",
+    loader: "NeoForge + Iris",
+    modsCount: 68,
     updated: "28.12.2026",
     rating: 5.0,
-    reviews: 7,
-    downloads: "900",
-    description: "Ванильный Minecraft без модов — для одиночных миров, тестов и игры с друзьями.",
-    tags: ["Ванилла", "Одиночная"],
-    mods: [],
-  },
-  {
-    id: "fenix-industry",
-    name: "Феникс: Индустрия",
-    letter: "И",
-    author: "GremlinCraft",
-    minecraft: "1.21.1",
-    loader: "NeoForge",
-    modsCount: 54,
-    updated: "26.12.2026",
-    rating: 4.8,
-    reviews: 6,
-    downloads: "640",
-    description: "Заводы, поезда и редстоун-инженерия: Create и дополнения к нему.",
-    tags: ["Технологии", "Стройка"],
-    mods: ["Create", "Create: Steam 'n' Rails", "Create Crafts & Additions", "JEI", "Jade", "Engineer's Decor"],
-  },
-  {
-    id: "tavern-adventure",
-    name: "Таверна и Приключения",
-    letter: "Т",
-    author: "KotGrim",
-    minecraft: "1.21.1",
-    loader: "NeoForge",
-    modsCount: 33,
-    updated: "24.12.2026",
-    rating: 4.7,
-    reviews: 4,
-    downloads: "380",
-    description: "РПГ-сборка с подземельями, боссами и кулинарией для игры с друзьями.",
-    tags: ["Приключения", "РПГ", "Для друзей"],
-    mods: ["Iron's Spells 'n Spellbooks", "When Dungeons Arise", "Farmer's Delight", "Waystones"],
-  },
-  {
-    id: "sky-islands",
-    name: "Небесные острова",
-    letter: "Н",
-    author: "SkyLynx",
-    minecraft: "1.21.1",
-    loader: "Fabric",
-    modsCount: 21,
-    updated: "22.12.2026",
-    rating: 4.6,
-    reviews: 5,
-    downloads: "310",
-    description: "Скайблок с квестами, автоматизацией и удобным стартом.",
-    tags: ["Скайблок", "Квесты", "Оптимизация"],
-    mods: ["Sodium", "Lithium", "Iris Shaders", "FTB Quests", "SkyBlock Enhanced"],
+    reviews: 12,
+    downloads: "1.8K",
+    description:
+      "Официальная сборка FenixCraft для Minecraft 26.2: тот же набор модов и шейдеров, актуальная версия игры. Сервер: play2.fenixcraft.ru.",
+    tags: ["Выживание", "Технологии", "Приключения"],
+    mods: [
+      "Create",
+      "JEI",
+      "Jade",
+      "Xaero's Minimap",
+      "Xaero's World Map",
+      "Farmer's Delight",
+      "Simple Voice Chat",
+      "Supplementaries",
+      "Sophisticated Backpacks",
+      "Iron's Spells 'n Spellbooks",
+      "Waystones",
+      "Embeddium",
+      "Oculus",
+      "FerriteCore",
+      "ModernFix",
+      "Architectury API",
+    ],
   },
 ];
 
@@ -141,6 +96,8 @@ export interface Clan {
   name: string;
   badge: string;
   leader: string;
+  /** Ник создателя клана: id клана крепится за создателем, удалять может только он (или админ). */
+  createdBy?: string;
   rank: string;
   members: number;
   maxMembers: number;
@@ -148,12 +105,9 @@ export interface Clan {
   points: number;
 }
 
-export const CLANS: Clan[] = [
-  { id: "ash", name: "Пепелище", badge: "П", leader: "Fenix_Ash", rank: "Железо III", members: 18, maxMembers: 100, wins: 3, points: 2450 },
-  { id: "forge", name: "Кузница Севера", badge: "К", leader: "GrimKuznec", rank: "Камень I", members: 9, maxMembers: 100, wins: 1, points: 1180 },
-  { id: "dawn", name: "Дозор Зари", badge: "Д", leader: "DawnWatch", rank: "Дерево IV", members: 7, maxMembers: 100, wins: 0, points: 540 },
-  { id: "phoenix", name: "Клан Феникса", badge: "Ф", leader: "PyroFox", rank: "Дерево II", members: 4, maxMembers: 100, wins: 0, points: 260 },
-];
+// Демо-кланы убраны по скриншот-пачке: список «Все кланы» начинается пустым,
+// кланы создаются игроком за монеты (createdClans в profile store).
+export const CLANS: Clan[] = [];
 
 export interface ClanReward {
   id: string;
