@@ -8,6 +8,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { journalError, journalInfo } from "./journal.svelte";
 import { noteGameLaunched } from "./profile.svelte";
+import { ban } from "./ban.svelte";
 
 export type LaunchStatus =
   | "idle"
@@ -340,6 +341,12 @@ function storeHasError(): boolean {
 
 export async function startLaunch(): Promise<void> {
   if (isLaunchBusy() || launch.status === "running") return;
+
+  // Забаненный игрок не может запустить игру — окно блокировки закрывает всё.
+  if (ban.blocked) {
+    journalError("launch", "Запуск заблокирован: аккаунт забанен");
+    return;
+  }
 
   const nickError = validateOfflineNick();
   if (nickError) {

@@ -29,6 +29,94 @@
 
 ## Журнал
 
+### 2026-12-30 01:56 — лаунчер v2: скрытый админ-кабинет + серверная экономика (фронтенд)
+
+Фронтенд и Rust-команды для админ-системы (в continuation записи 01:44):
+
+- **Rust `core/economy.rs`** — команды игрока: `economy_me`, `economy_daily`,
+  `economy_redeem`, `economy_cases`, `economy_open_case`, `economy_cosmetics`,
+  `economy_buy`. Идентичность как в `ban.rs`: JWT Ely.by или `X-Offline-Nick`.
+  Сервер недоступен → `{"available": false, "error": …}` (UI не блокируется).
+  `cargo test --lib`: 69 passed, 0 warnings. Команды зарегистрированы в `lib.rs`.
+- **Rust `core/ban.rs`** — `load_or_create_launcher_id` / `offline_nick_for`
+  стали `pub(crate)` (переиспользуются экономикой).
+- **Стор `stores/admin.svelte.ts`** — сессия кабинета: вход пароль (+код 2FA при 403),
+  токен в localStorage до истечения, `panelRequest()` через Rust-прокси `panel_request`
+  (Bearer), авто-сброс сессии на 401.
+- **Стор `stores/economy.svelte.ts`** — состояние серверной экономики: баланс,
+  ежедневка, инвентарь, объявления, кейсы, каталог косметики; действия
+  (daily/promo/open/buy) с обработкой ошибок. Локальный магазин НЕ тронут —
+  серверная экономика подключается к UI позже.
+- **`AdminCabinet.svelte`** — оверлей (z-90): экран входа (пароль + 2FA),
+  вкладки Обзор / Игроки / Монеты / Промокоды / Кейсы / Косметика / Новости /
+  Обращения; карточка игрока (баланс, подарок, бан/разбан, роли, инвентарь,
+  транзакции); CRUD промокодов, новостей, объявлений, ответы на обращения;
+  панель 2FA. Полный CRUD кейсов/косметики — в веб-панели.
+- **Скрытый вход**: 7 кликов по номеру версии в `StatusBar` (за 3 c) →
+  `nav.adminOpen = true` (поле добавлено в `nav.svelte.ts`).
+- **`+page.svelte`** — рендер `<AdminCabinet />` при `nav.adminOpen`.
+- Проверка: `npm run check` — 0 ошибок; `npm run build` — успешно.
+
+### 2026-12-30 01:44 — бэкенд: админ-система FenixCraft (2FA, кейсы, косметика, экономика)
+
+Расширение FastAPI-бэкенда v1 (`X:\LLM\Разработка\launcher\backend`, НЕ закоммичено):
+
+- **`totp.py`** — свой TOTP (RFC 6238, HMAC-SHA1, 6 цифр, шаг 30 c, окно ±1 шаг),
+  без внешних зависимостей; base32-секрет в `data/totp.key` (файл есть = 2FA включена),
+  `otpauth://`-ссылка для Google Authenticator/Authy/Яндекс.Ключа.
+- **`admin_panel.py`** — 2FA во вход: `/panel/login` требует код, когда секрет настроен
+  (403 без кода, 401 при неверном); `/panel/2fa/enroll|confirm|disable|status`
+  (enroll выдаёт секрет, confirm сохраняет только после верного кода, disable — пароль+код).
+- **Кейсы**: `GET/POST /panel/cases` — CRUD поверх `data/cases.json` с валидацией
+  (id, title, cost, prizes с весами; монеты > 0, itemKey обязателен); игрок видит
+  изменения через `/economy/cases` сразу.
+- **Косметика**: `/panel/cosmetics` GET/POST + DELETE — метаданные в `data/cosmetics.json`,
+  PNG (base64, проверка сигнатуры `\x89PNG`, ≤512 КБ) в `data/cosmetics/`; itemKey =
+  `kind:id`. Игровые: `GET /economy/cosmetics` (каталог + owned + баланс),
+  `POST /economy/buy` (списание монет → inventory, 409 повтор, 403 бан, BEGIN IMMEDIATE).
+- **`app.py`** — статик-маунт `/api/launcher/cosmetics` (PNG из data/), раздача
+  веб-панели `GET /api/launcher/panel/ui` (`admin_ui/index.html`, FileResponse, no-cache).
+- **Тесты**: `tests/test_admin_panel.py` расширен (TOTP roundtrip/окно/мусор, полный
+  2FA-flow enroll→confirm→login→disable, сохранение/замена кейсов + невалидные,
+  CRUD косметики + покупка/бан/удаление, защита токеном). **pytest: 77 passed.**
+
+### 2026-12-30 01:40 — лаунчер v2: система банов (Rust + UI)
+
+- **`src-tauri/src/core/ban.rs`** — `check_access` (POST `/economy/register`: launcher-ID
+  UUID v4 в `launcher_identity.json`, ely JWT или `X-Offline-Nick`; fail-open — бан только
+  при точном 200+banned=true), `exit_launcher` (закрывает всё приложение), юнит-тесты.
+  Зарегистрирован в `core/mod.rs` и `invoke_handler` (`lib.rs`).
+- **Фронтенд**: `stores/ban.svelte.ts` (стор checkBan/banExpiryText), `BanModal.svelte`
+  (экран «Доступ к лаунчеру закрыт»: причина/срок, QR «Связаться с разработчиком»,
+  закрытие окна = выход), рендер в `+page.svelte` (checkBan в onMount до firstAuthOpen),
+  guard в `startLaunch` (`launch.svelte.ts`) — забаненный не может запустить игру.
+
+### 2026-12-30 01:15 — исследование Texel (валюта/админка) + план админ-панели FenixCraft
+
+Прочитан `X:\LLM\Разработка\TEXEL_FUNCTIONS.md` и декомпилированные модули Texel
+(`%TEMP%\opencode\texel-re\decompiled2`: `app.py`, `packs.py`, `roles.py`), UI —
+`C:\Games\Texel\_internal\ui\app.js`. Выводы:
+
+- **Валюта Texel хранится только на сервере `playtexel.top`** (монеты `coins`,
+  ежедневка `daily`, кейсы `cases`, победы `wins`): клиент получает баланс через
+  `GET /api/coins`, ежедневный бонус — `POST /api/coins/daily`, покупки/кейсы —
+  `POST /api/shop/buy`, `POST /api/cases/buy|open` (выдачу выигрыша делает сервер).
+  Лаунчер лишь кэширует баланс в состоянии (`self.coins`) — подделки на клиенте
+  не существует как таковой: списание и начисление проверяет сервер по Bearer-токену.
+- **Админка Texel — не отдельный сайт, а встроенная вкладка «Админка» в самом
+  лаунчере** (`app.js`: объект `adm` с вкладками players/roles/news/notices).
+  Вкладка видна только если сервер в `GET /api/me` вернул `developer: true`
+  (проверяется в `check_feedback()`). Все действия — RPC к `/api/admin/*`
+  (online, roles, news, notices, join) с токеном разработчика; **вся авторизация
+  и данные — на стороне playtexel.top**, клиент их не хранит.
+- У FenixCraft аналог уже заложен: `src-tauri/src/core/admin.rs` ходит в
+  `/api/launcher/admin/*` (онлайн, объявления, роли, новости), но на бекенде
+  эти эндпоинты ещё не развёрнуты (404). Живые сейчас: `/news`, `/skins/catalog`,
+  `/updates`, `/twitch`, админ-вход редактора тем (`/api/launcher/admin/login`).
+
+Задействий в код лаунчера не внесено — подготовлен план админ-панели (см. ответ
+ассистента пользователю). CI v0.12.0 (run 52623756111) — в очереди GitHub Actions.
+
 ### 2026-12-30 01:10 — релиз v0.12.0
 
 Версия поднята `0.11.0 → 0.12.0` в: `package.json`, `package-lock.json`,

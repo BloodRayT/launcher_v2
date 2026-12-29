@@ -15,6 +15,8 @@
   import CoinsModal from "#lib/components/CoinsModal.svelte";
   import TelegramLinkModal from "#lib/components/TelegramLinkModal.svelte";
   import DeveloperQrModal from "#lib/components/DeveloperQrModal.svelte";
+  import BanModal from "#lib/components/BanModal.svelte";
+  import AdminCabinet from "#lib/components/AdminCabinet.svelte";
   import BuildsPage from "#lib/components/pages/BuildsPage.svelte";
   import FriendsPage from "#lib/components/pages/FriendsPage.svelte";
   import ClanPage from "#lib/components/pages/ClanPage.svelte";
@@ -24,6 +26,7 @@
   import SettingsPage from "#lib/components/pages/SettingsPage.svelte";
   import { nav, openAccount } from "#lib/stores/nav.svelte.ts";
   import { initProfileStore, finishAuth, profile } from "#lib/stores/profile.svelte.ts";
+  import { ban, checkBan } from "#lib/stores/ban.svelte.ts";
   import { launch } from "#lib/stores/launch.svelte.ts";
   import { journalInfo } from "#lib/stores/journal.svelte.ts";
   import { openExternal, errorText } from "#lib/utils/platform.ts";
@@ -103,7 +106,9 @@
     void (async () => {
       await initProfileStore();
       await initFirstRun();
-      if (!profile.authCompleted) {
+      // Проверка бана на сервере: заблокированный игрок видит только окно блокировки.
+      await checkBan();
+      if (!profile.authCompleted && !ban.blocked) {
         // Первое окно — авторизация/регистрация; закрытие только выбором входа.
         nav.firstAuthOpen = true;
       }
@@ -190,7 +195,9 @@
     <StatusBar />
   </div>
 
-  {#if nav.firstAuthOpen}
+  {#if ban.blocked}
+    <BanModal />
+  {:else if nav.firstAuthOpen}
     <AccountModal forced />
   {:else if nav.accountOpen}
     <AccountModal />
@@ -203,5 +210,8 @@
   {/if}
   {#if nav.developerQrOpen}
     <DeveloperQrModal />
+  {/if}
+  {#if nav.adminOpen}
+    <AdminCabinet />
   {/if}
 </div>

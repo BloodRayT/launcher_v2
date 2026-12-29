@@ -13,9 +13,24 @@
     serversStatus,
   } from "#lib/stores/servers.svelte.ts";
   import { initSettingsStore, settings } from "#lib/stores/settings.svelte.ts";
+  import { nav } from "#lib/stores/nav.svelte.ts";
 
   const SEGMENTS = 8;
   const version = $derived(`v${settings.version}`);
+
+  // Скрытый вход в админ-кабинет: 7 кликов по номеру версии за 3 секунды.
+  let versionClicks = $state(0);
+  let versionTimer: ReturnType<typeof setTimeout> | undefined;
+  function onVersionClick() {
+    versionClicks += 1;
+    clearTimeout(versionTimer);
+    versionTimer = setTimeout(() => (versionClicks = 0), 3000);
+    if (versionClicks >= 7) {
+      versionClicks = 0;
+      clearTimeout(versionTimer);
+      nav.adminOpen = true;
+    }
+  }
 
   const busy = $derived(isLaunchBusy());
   const build = $derived(currentBuild());
@@ -134,5 +149,10 @@
     {/if}
   </div>
 
-  <span class="shrink-0 font-semibold text-sand-500">{version}</span>
+  <button
+    type="button"
+    onclick={onVersionClick}
+    class="shrink-0 font-semibold text-sand-500 transition-colors hover:text-sand-300"
+    title="FenixCraft"
+  >{version}</button>
 </footer>

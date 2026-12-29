@@ -20,6 +20,8 @@ export const nav = $state({
   telegramPromptOpen: false,
   /** Окно QR-кода «Написать разработчику». */
   developerQrOpen: false,
+  /** Скрытый админ-кабинет (вход по паролю + 2FA; открывается 7 кликами по версии). */
+  adminOpen: false,
 });
 
 export function go(section: Section): void {

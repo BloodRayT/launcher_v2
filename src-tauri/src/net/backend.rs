@@ -38,6 +38,29 @@ pub async fn call(
     timeout_secs: u64,
 ) -> Result<BackendResponse, String> {
     let url = url_for(path)?;
+    dispatch(method, url, body, None, timeout_secs).await
+}
+
+/// Вызвать бекенд с Bearer-токеном (админ-кабинет: /panel/* и /admin/*).
+/// Тот же контракт, что и у [`call`], плюс заголовок Authorization.
+pub async fn call_auth(
+    method: &str,
+    path: &str,
+    body: Option<Value>,
+    token: Option<&str>,
+    timeout_secs: u64,
+) -> Result<BackendResponse, String> {
+    let url = url_for(path)?;
+    dispatch(method, url, body, token, timeout_secs).await
+}
+
+async fn dispatch(
+    method: &str,
+    url: String,
+    body: Option<Value>,
+    token: Option<&str>,
+    timeout_secs: u64,
+) -> Result<BackendResponse, String> {
     let client = api::client(Duration::from_secs(timeout_secs.clamp(3, 120)))?;
     let mut request = match method.to_ascii_uppercase().as_str() {
         "GET" => client.get(&url),
@@ -47,6 +70,9 @@ pub async fn call(
         "PATCH" => client.patch(&url),
         other => return Err(format!("Неподдерживаемый метод API: {other}")),
     };
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
     if let Some(payload) = body {
         request = request.json(&payload);
     }

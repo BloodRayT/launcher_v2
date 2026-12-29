@@ -2,9 +2,11 @@
 //! синхронизация файлов сборок, новости, промокоды, косметика, Telegram.
 
 pub mod admin;
+pub mod ban;
 pub mod community;
 pub mod config;
 pub mod cosmetics;
+pub mod economy;
 pub mod events;
 pub mod feedback;
 pub mod gameskins;
@@ -15,6 +17,7 @@ pub mod modrinth;
 pub mod mrpack;
 pub mod news;
 pub mod notify;
+pub mod panel;
 pub mod paths;
 pub mod profiles;
 pub mod progress;

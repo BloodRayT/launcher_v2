@@ -76,6 +76,20 @@ pub fn run() {
             auth::ely::get_ely_session,
             auth::ely::ely_refresh,
             auth::ely::ely_logout,
+            // Доступ: launcher-ID, бан, выход из лаунчера
+            core::ban::check_access,
+            core::ban::exit_launcher,
+            // Админ-кабинет: скрытый вход (пароль+2FA) и прокси panel-API
+            core::panel::panel_login,
+            core::panel::panel_request,
+            // Серверная экономика игрока: баланс, ежедневка, промокоды, кейсы, магазин
+            core::economy::economy_me,
+            core::economy::economy_daily,
+            core::economy::economy_redeem,
+            core::economy::economy_cases,
+            core::economy::economy_open_case,
+            core::economy::economy_cosmetics,
+            core::economy::economy_buy,
             // Скины в игре (authlib-injector)
             core::gameskins::check_authlib_server,
             // Modrinth
