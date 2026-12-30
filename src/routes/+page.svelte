@@ -16,6 +16,7 @@
   import TelegramLinkModal from "#lib/components/TelegramLinkModal.svelte";
   import DeveloperContactModal from "#lib/components/DeveloperContactModal.svelte";
   import AdminReplyModal from "#lib/components/AdminReplyModal.svelte";
+  import UpdateModal from "#lib/components/UpdateModal.svelte";
   import BanModal from "#lib/components/BanModal.svelte";
   import AdminCabinet from "#lib/components/AdminCabinet.svelte";
   import BuildsPage from "#lib/components/pages/BuildsPage.svelte";
@@ -214,6 +215,7 @@
   {/if}
   {#if !ban.blocked}
     <AdminReplyModal />
+    <UpdateModal />
   {/if}
   {#if nav.adminOpen}
     <AdminCabinet />

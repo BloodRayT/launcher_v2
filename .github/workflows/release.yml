@@ -56,23 +56,37 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Read release notes
+        id: notes
+        shell: bash
+        run: |
+          # Верхний раздел RELEASE_NOTES.md (до следующего "## ") + инструкция по установке.
+          awk '/^## /{n++} n>=2{exit} n==1{print}' RELEASE_NOTES.md > /tmp/fenix_notes.md
+          if [ ! -s /tmp/fenix_notes.md ]; then
+            echo "Список изменений — в репозитории BloodRayT/launcher_v2." > /tmp/fenix_notes.md
+          fi
+          {
+            cat /tmp/fenix_notes.md
+            echo
+            echo '## Установка'
+            echo '- **Windows**: `*_x64-setup.exe` (NSIS) или `.msi`; для переносимого режима кладите `portable.txt` рядом с exe.'
+            echo '- **macOS**: `.dmg` (перетащите в «Программы») или `.app.tar.gz`. Сборки неподписанные — при первом запуске: ПКМ → «Открыть».'
+            echo '- **Linux**: `.AppImage` (chmod +x), `.deb` или `.rpm`.'
+          } > /tmp/fenix_body.md
+          {
+            echo 'body<<FENIX_NOTES_END'
+            cat /tmp/fenix_body.md
+            echo
+            echo 'FENIX_NOTES_END'
+          } >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
           releaseName: 'FenixCraft Launcher v__VERSION__'
-          releaseBody: |
-            Тестовый релиз лаунчера FenixCraft v2 для Windows, Linux и macOS.
-
-            Test build of FenixCraft Launcher v2 for Windows, Linux and macOS.
-
-            ## Установка
-            - **Windows**: `*_x64-setup.exe` (NSIS) или `.msi`; для переносимого режима кладите `portable.txt` рядом с exe.
-            - **macOS**: `.dmg` (перетащите в «Программы») или `.app.tar.gz`. Сборки неподписанные — при первом запуске: ПКМ → «Открыть».
-            - **Linux**: `.AppImage` (chmod +x), `.deb` или `.rpm`.
-
-            Автообновление с GitHub Releases и синхронизация с бекендом `fenixcraft.ru` включены.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
