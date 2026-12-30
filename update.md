@@ -29,6 +29,17 @@
 
 ## Журнал
 
+### 2026-12-30 10:12 — деплой бэкенда на fenixcraft.ru (бан-лист, темы, каталог косметики)
+
+- По команде пользователя: scp кода бэкенда (`*.py`, `admin_ui/index.html`,
+  Dockerfile, compose-файлы) в `/opt/fenixcraft/backend` + `docker compose up -d --build`.
+- Доправлен каталог: `data/cosmetics.json` и PNG-картинки `data/cosmetics/` (50
+  предметов) — раньше на сервере каталог был пуст.
+- Проверка на живом сервере: `/health` ok; в отдаваемой панели 3 упоминания
+  «Бан-лист»; `/panel/bans` без токена 401, с токеном (вход с 2FA-кодом из
+  `data/totp.key`) — `{"players":[],"launchers":[]}`; `/economy/cosmetics`
+  отдаёт предметы с imageUrl на fenixcraft.ru.
+
 ### 2026-12-30 10:03 — форма поддержки в «Настройках» + бан-система (окно бана, бан-лист, инфо о ПК)
 
 - **Поддержка (`src/lib/components/SupportCard.svelte`, `pages/SettingsPage.svelte`):**
