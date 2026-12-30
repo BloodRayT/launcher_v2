@@ -29,6 +29,21 @@
 
 ## Журнал
 
+### 2026-12-30 10:20 — бэкап-система: еженедельный архив в /opt + автоустановка на новом сервере
+
+- **`backend/deploy/backup.sh`:** бэкап бэкенда + админ-панели (`/opt/fenixcraft/backend`,
+  включая data/admin.db, пароли, 2FA-ключ, каталог косметики, моды storage/, сборки
+  updates/, .env), сайта (`/var/www/html`), конфиги Apache (три винта) и сертификаты
+  Let's Encrypt. Вручную → архив с датой; `--weekly` → `/opt/fenixcraft-backup-weekly.tar.gz`
+  (старый затирается). Первый архив: 1.2G, 1032 файла.
+- **Cron:** воскресенье 04:17, `/opt/fenixcraft/backend/deploy/backup.sh --weekly`,
+  лог `/var/log/fenixcraft-backup.log` (запись идемпотентная).
+- **`backend/deploy/install-fenixcraft.sh`:** развёртывание на новом сервере одной
+  командой — распаковка архива, установка зависимостей (apache2 + модули, docker.io,
+  docker-compose-v2, certbot), перевод Apache с старых IP на все интерфейсы,
+  выпуск сертификата при отсутствии, сборка и запуск контейнера, health-проверки.
+  Коммит v1 `54d0f94`.
+
 ### 2026-12-30 10:12 — деплой бэкенда на fenixcraft.ru (бан-лист, темы, каталог косметики)
 
 - По команде пользователя: scp кода бэкенда (`*.py`, `admin_ui/index.html`,
