@@ -62,6 +62,13 @@ export function checkBan(): Promise<void> {
   return checkPromise;
 }
 
+/** Повторная проверка после смены аккаунта (вход): переустановить регистрацию
+ *  под новой идентичностью (ник/Ely) и обновить статус бана. */
+export function recheckBan(): Promise<void> {
+  checkPromise = null;
+  return checkBan();
+}
+
 /** «Навсегда» или дата/время окончания бана по-русски. */
 export function banExpiryText(): string {
   if (!ban.expires) return "Навсегда";

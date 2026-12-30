@@ -9,6 +9,7 @@
   import { launch } from "#lib/stores/launch.svelte.ts";
   import { finishAuth, resetAuth, profile } from "#lib/stores/profile.svelte.ts";
   import { journalError, journalInfo } from "#lib/stores/journal.svelte.ts";
+  import { recheckBan } from "#lib/stores/ban.svelte.ts";
   import { errorText } from "#lib/utils/platform.ts";
 
   let { forced = false } = $props();
@@ -108,6 +109,7 @@
     finishAuth("offline", value);
     journalInfo("account", `Вход выполнен: офлайн-профиль ${value}`);
     closeAccount();
+    void recheckBan();
   }
 
   async function loginEly() {
@@ -137,6 +139,7 @@
       finishAuth("ely", session.username);
       journalInfo("account", `Вход через Ely.by выполнен: ${session.username}`);
       closeAccount();
+      void recheckBan();
       // После входа через Ely.by — предложение Telegram-2FA (друзья открываются после привязки).
       if (!profile.telegramLinked) nav.telegramPromptOpen = true;
     } catch (err) {
