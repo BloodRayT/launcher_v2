@@ -7,7 +7,7 @@
   import { invoke, isTauri } from "@tauri-apps/api/core";
   import { closeOverlays, nav } from "#lib/stores/nav.svelte.ts";
   import { launch } from "#lib/stores/launch.svelte.ts";
-  import { finishAuth, profile } from "#lib/stores/profile.svelte.ts";
+  import { finishAuth, resetAuth, profile } from "#lib/stores/profile.svelte.ts";
   import { journalError, journalInfo } from "#lib/stores/journal.svelte.ts";
   import { errorText } from "#lib/utils/platform.ts";
 
@@ -26,6 +26,8 @@
   const currentLabel = $derived(
     launch.accountMode === "ely" ? `Ely.by · ${launch.elyNick}` : `офлайн · ${launch.offlineNick}`,
   );
+  /** Уже вошли через Ely.by: окно показывает сессию, а не форму логина. */
+  const loggedIn = $derived(launch.accountMode === "ely" && !forced);
   const tabClass = (active: boolean) =>
     `rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${
       active
@@ -56,6 +58,33 @@
     tab = next;
     error = null;
     needTotp = false;
+  }
+
+  /** «Сменить на пиратку»: офлайн-профиль с тем же ником. */
+  function switchToPirate() {
+    error = null;
+    launch.accountMode = "offline";
+    launch.offlineNick = launch.elyNick;
+    finishAuth("offline", launch.elyNick);
+    journalInfo("account", `Переключение на офлайн-профиль ${launch.elyNick}`);
+    closeAccount();
+  }
+
+  /** «Выйти из аккаунта»: отозвать токен Ely.by, удалить сессию — снова показываем форму. */
+  async function logoutEly() {
+    error = null;
+    busy = true;
+    try {
+      await invoke("ely_logout");
+      resetAuth();
+      launch.accountMode = "offline";
+      journalInfo("account", "Выход из аккаунта Ely.by выполнен");
+    } catch (err) {
+      error = errorText(err, "Не удалось выйти из аккаунта Ely.by");
+      journalError("account", `Выход: ${errorText(err, "ошибка")}`);
+    } finally {
+      busy = false;
+    }
   }
 
   /** Ошибка invoke может быть объектом ElyError {kind, message} из Rust. */
@@ -216,6 +245,35 @@
           </button>
         </div>
       </form>
+    {:else if loggedIn}
+      <div class="space-y-4">
+        <div class="rounded-xl border border-white/10 bg-coal-800 px-4 py-3">
+          <p class="text-xs text-sand-500">Текущий аккаунт</p>
+          <p class="mt-0.5 text-sm font-bold text-sand-50">Ely.by · {launch.elyNick}</p>
+        </div>
+        {#if error}
+          <p class="rounded-xl border border-offline/30 bg-offline/10 px-3 py-2 text-xs font-medium text-offline" role="alert">
+            {error}
+          </p>
+        {/if}
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            disabled={busy}
+            onclick={() => void logoutEly()}
+            class="rounded-xl bg-coal-800 px-4 py-2.5 text-sm font-semibold text-sand-300 hover:bg-coal-700 hover:text-sand-50 disabled:cursor-progress disabled:opacity-70"
+          >
+            {busy ? "Выход…" : "Выйти из аккаунта"}
+          </button>
+          <button
+            type="button"
+            onclick={switchToPirate}
+            class="ember-glow rounded-xl bg-gradient-to-b from-ember-400 to-ember-500 px-5 py-2.5 text-sm font-bold text-white transition hover:brightness-110"
+          >
+            Сменить на пиратку
+          </button>
+        </div>
+      </div>
     {:else}
       <form
         class="space-y-4"
