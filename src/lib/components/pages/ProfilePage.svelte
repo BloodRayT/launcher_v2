@@ -1,7 +1,7 @@
 <script lang="ts">
   // Раздел «Профиль»: оформление, кейсы за игру, магазин за FT coins и скин.
   // Скин/плащ: каталог с бэкенда (list_cosmetics), свой PNG, Ely.by (fetch_ely_skin).
-  // Промокоды: promocodes.yaml (Rust redeem_promo / встроенная копия в браузере).
+  // Промокоды: серверная экономика (redeemServerPromo → POST /economy/promo).
   import { onMount } from "svelte";
   import { invoke, isTauri } from "@tauri-apps/api/core";
   import {
@@ -31,6 +31,7 @@
     MAX_FREE_CASES_PER_DAY,
     advanceCaseProgress,
     buyShopItem,
+    bumpTask,
     equipAvatar,
     equipBackground,
     equipCatalogSkin,
@@ -39,7 +40,6 @@
     equipFrame,
     equipGradient,
     openMysteryCase,
-    openPromoCase,
     ownsItem,
     profile,
     refreshCaseDay,
@@ -47,10 +47,9 @@
     toggleBadge,
     type MysteryCaseReward,
     type ProfileTab,
-    type PromoOpenResult,
   } from "#lib/stores/profile.svelte.ts";
+  import { economy, redeemServerPromo } from "#lib/stores/economy.svelte.ts";
   import { errorText, openExternal } from "#lib/utils/platform.ts";
-  import { redeemPromo } from "#lib/utils/promo.ts";
 
   type ItemKind = "frame" | "avatar" | "background" | "gradient" | "badge";
   type ShopEntry = { kind: ItemKind; item: ShopItem; owned: boolean; active: boolean };
@@ -68,12 +67,19 @@
   let itemModal = $state<{ kind: ItemKind; item: ShopItem } | null>(null);
   let caseReward = $state<MysteryCaseReward | null>(null);
 
-  // --- Промокоды ---
+  // --- Промокоды (серверная экономика) ---
+  interface PromoSuccess {
+    code: string;
+    itemKey: string | null;
+    itemTitle: string;
+    itemImage: string | null;
+    coinsDelta: number;
+  }
   let promoOpen = $state(false);
   let promoCode = $state("");
   let promoError = $state<string | null>(null);
   let promoBusy = $state(false);
-  let promoResult = $state<PromoOpenResult | null>(null);
+  let promoSuccess = $state<PromoSuccess | null>(null);
 
   // --- Скин ---
   let catalog = $state<CosmeticsCatalog>(BUNDLED_COSMETICS);
@@ -424,18 +430,18 @@
     }
   }
 
-  // --- Промокоды ---
+  // --- Промокоды (серверная экономика) ---
   function openPromo() {
     promoOpen = true;
     promoCode = "";
     promoError = null;
-    promoResult = null;
+    promoSuccess = null;
   }
 
   function closePromo() {
     if (promoBusy) return;
     promoOpen = false;
-    promoResult = null;
+    promoSuccess = null;
     promoError = null;
   }
 
@@ -443,19 +449,27 @@
     if (promoBusy) return;
     promoError = null;
     promoBusy = true;
+    const code = promoCode.trim().toUpperCase();
     try {
-      const res = await redeemPromo(promoCode);
+      const coinsBefore = economy.coins;
+      const res = await redeemServerPromo(code);
       if (!res.ok) {
         promoError = res.error;
         return;
       }
-      const opened = openPromoCase(res.redeem);
-      if (!opened.ok) {
-        promoError = opened.error;
-        return;
-      }
-      promoResult = opened.result;
+      const itemKey = res.result.itemKey;
+      const cosmetic = itemKey
+        ? economy.cosmetics.find((c) => c.itemKey === itemKey)
+        : undefined;
+      promoSuccess = {
+        code,
+        itemKey,
+        itemTitle: cosmetic?.title ?? itemKey ?? "",
+        itemImage: cosmetic?.imageUrl ?? null,
+        coinsDelta: Math.max(0, res.result.coins - coinsBefore),
+      };
       promoCode = "";
+      bumpTask("promo");
     } catch (err) {
       promoError = errorText(err, "Не удалось проверить промокод");
     } finally {
@@ -1445,78 +1459,40 @@
       aria-labelledby="promo-title"
       class="glass w-full max-w-[470px] rounded-2xl p-6 shadow-2xl"
     >
-      {#if promoResult}
+      {#if promoSuccess}
         <div class="text-center">
           <p class="text-[11px] font-bold tracking-[0.18em] text-amber-300 uppercase">
-            Промокод {promoResult.code} · {promoResult.tierLabel} кейс
+            Промокод {promoSuccess.code}
           </p>
-          <h2 id="promo-title" class="mt-1 text-2xl font-extrabold text-sand-50">Кейс открыт!</h2>
+          <h2 id="promo-title" class="mt-1 text-2xl font-extrabold text-sand-50">Промокод активирован!</h2>
 
           <div
             class="mx-auto mt-4 grid min-h-[170px] w-full place-items-center rounded-2xl p-4"
-            style="background-image: {promoResult.tierStyle}; "
+            style="background-image: radial-gradient(circle at 50% 0%, rgb(252 211 77 / 0.2), transparent 65%);"
           >
             <div class="grid min-h-[150px] w-full place-items-center rounded-xl bg-coal-950/65 p-4">
-              {#if promoResult.reward.kind === "item"}
-                {#if promoResult.reward.itemKind === "frame"}
-                  <span class="block h-28 w-28 rounded-full p-1.5" style="background-image: {promoResult.reward.itemStyle}">
-                    {#if avatar.image}
-                      <img
-                        src={avatar.image}
-                        alt=""
-                        class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated]"
-                      />
-                    {:else}
-                      <span class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-2xl font-extrabold text-sand-100">
-                        {letter}
-                      </span>
-                    {/if}
-                  </span>
-                {:else if promoResult.reward.itemKind === "avatar"}
-                  {#if promoResult.reward.itemImage}
-                    <img
-                      src={promoResult.reward.itemImage}
-                      alt="Аватарка «{promoResult.reward.itemName}»"
-                      class="h-28 w-28 rounded-full object-cover [image-rendering:pixelated]"
-                    />
-                  {:else}
-                    <span class="grid h-28 w-28 place-items-center rounded-full bg-coal-800 text-2xl font-extrabold text-sand-100">
-                      {letter}
-                    </span>
-                  {/if}
-                {:else if promoResult.reward.itemKind === "background"}
-                  {#if promoResult.reward.itemImage}
-                    <div
-                      class="h-28 w-full max-w-[280px] rounded-xl bg-cover bg-center"
-                      style="background-image: url('{promoResult.reward.itemImage}')"
-                    ></div>
-                  {:else}
-                    <div class="h-28 w-full max-w-[280px] rounded-xl" style="background-image: {promoResult.reward.itemStyle}"></div>
-                  {/if}
+              {#if promoSuccess.itemKey}
+                {#if promoSuccess.itemImage}
+                  <img
+                    src={promoSuccess.itemImage}
+                    alt="Предмет «{promoSuccess.itemTitle}»"
+                    class="h-28 w-28 rounded-xl object-cover [image-rendering:pixelated]"
+                  />
                 {:else}
-                  <span
-                    class="block max-w-full truncate bg-clip-text text-3xl font-extrabold text-transparent"
-                    style="background-image: {promoResult.reward.itemStyle}">{nick}</span
-                  >
+                  <span class="px-2 text-center text-xl font-extrabold text-sand-50">«{promoSuccess.itemTitle}»</span>
                 {/if}
+              {:else if promoSuccess.coinsDelta > 0}
+                <span class="text-3xl font-black text-amber-300">+{promoSuccess.coinsDelta} FT coins</span>
               {:else}
-                <span class="text-3xl font-black text-amber-300">+{promoResult.reward.amount} FT coins</span>
+                <span class="px-2 text-center text-xl font-extrabold text-sand-50">Награда зачислена</span>
               {/if}
             </div>
           </div>
 
           <p class="mt-4 text-base font-bold text-sand-50">
-            {promoResult.caseName}{#if promoResult.reward.kind === "item"}: «{promoResult.reward.itemName}»{:else}: {promoResult.reward.amount} FT coins{/if}
+            {#if promoSuccess.itemKey}Предмет «{promoSuccess.itemTitle}» добавлен в инвентарь{:else if promoSuccess.coinsDelta > 0}+{promoSuccess.coinsDelta} FT coins зачислено на счёт{:else}Награда уже на счету{/if}
           </p>
-          {#if promoResult.bonusCoins > 0}
-            <p class="mt-1 text-xs font-semibold text-amber-300">+ {promoResult.bonusCoins} бонусных FT coins</p>
-          {/if}
-          {#if promoResult.description}
-            <p class="mt-1 text-[11px] text-sand-500">{promoResult.description}</p>
-          {/if}
-          <p class="mt-1 text-[11px] text-sand-500">
-            Кейс «{promoResult.caseName}» ({promoResult.tierLabel.toLowerCase()}) — награда уже на балансе.
-          </p>
+          <p class="mt-1 text-[11px] text-sand-500">Можно закрыть это окно — награда уже выдана.</p>
 
           <button
             type="button"
@@ -1565,7 +1541,7 @@
             </button>
           </div>
           <p class="mt-3 text-[11px] leading-relaxed text-sand-500">
-            Промокод открывает один кейс от простого до платинового. Список кодов — в promocodes.yaml.
+            Промокоды выдаёт сервер FenixCraft — введите код, полученный на стриме или в событии проекта.
           </p>
         </form>
       {/if}

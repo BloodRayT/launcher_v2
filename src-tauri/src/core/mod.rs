@@ -21,7 +21,6 @@ pub mod panel;
 pub mod paths;
 pub mod profiles;
 pub mod progress;
-pub mod promo;
 pub mod social;
 pub mod sync;
 pub mod telegram;

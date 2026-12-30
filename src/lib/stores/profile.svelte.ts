@@ -13,8 +13,7 @@ import {
   type CaseDef,
   type Clan,
 } from "#lib/data/catalog.ts";
-import { findPromoItem, PROMO_CASES, type PromoCaseId, type PromoItemKind } from "#lib/data/promo-cases.ts";
-import type { PromoRedeemInfo } from "#lib/data/promo-cases.ts";
+import { findPromoItem, type PromoItemKind } from "#lib/data/promo-cases.ts";
 import { journalInfo } from "./journal.svelte";
 
 export type ProfileTab = "design" | "cases" | "shop" | "skin";
@@ -533,81 +532,6 @@ export function openCase(def: CaseDef): OpenCaseResult {
   noteCaseOpened();
   journalInfo("cases", `Открыт «${def.name}» за ${def.price} монет: получено «${item.name}»`);
   return { ok: true, id, name: item.name };
-}
-
-// --- Кейсы за промокоды (5 уровней) ---
-
-export type PromoReward =
-  | { kind: "item"; itemKind: PromoItemKind; itemId: string; itemName: string; itemStyle: string; itemImage?: string }
-  | { kind: "coins"; amount: number };
-
-export interface PromoOpenResult {
-  code: string;
-  caseId: PromoCaseId;
-  caseName: string;
-  tierLabel: string;
-  tierStyle: string;
-  description: string;
-  reward: PromoReward;
-  bonusCoins: number;
-}
-
-/** Открыть кейс уровня из промокода и выдать случайную награду. */
-export function openPromoCase(redeem: PromoRedeemInfo): { ok: true; result: PromoOpenResult } | { ok: false; error: string } {
-  const def = PROMO_CASES[redeem.caseId];
-  if (!def) return { ok: false, error: "Неизвестный уровень кейса" };
-
-  if (!profile.usedPromoCodes.includes(redeem.code)) profile.usedPromoCodes.push(redeem.code);
-
-  const available = def.pool.filter((entry) => !ownsItem(entry.kind, entry.id));
-  let reward: PromoReward;
-  if (available.length > 0) {
-    const pick = available[Math.floor(Math.random() * available.length)];
-    const item = findPromoItem(pick.kind, pick.id);
-    if (!item) return { ok: false, error: "Награда кейса не найдена в каталоге" };
-    if (pick.kind === "frame") profile.ownedFrames.push(pick.id);
-    else if (pick.kind === "avatar") profile.ownedAvatars.push(pick.id);
-    else if (pick.kind === "background") profile.ownedBackgrounds.push(pick.id);
-    else profile.ownedGradients.push(pick.id);
-    reward = {
-      kind: "item",
-      itemKind: pick.kind,
-      itemId: pick.id,
-      itemName: item.name,
-      itemStyle: item.style,
-      itemImage: item.image,
-    };
-  } else {
-    const amount = def.fallbackCoins;
-    profile.coins += amount;
-    reward = { kind: "coins", amount };
-  }
-
-  if (def.bonusCoins > 0) profile.coins += def.bonusCoins;
-
-  bumpTask("promo");
-  noteCaseOpened();
-
-  const caseName = redeem.caseName || def.name;
-  const rewardLabel = reward.kind === "coins" ? `${reward.amount} монет` : `«${reward.itemName}»`;
-  journalInfo(
-    "cases",
-    `Промокод ${redeem.code} активирован: «${caseName}» (уровень ${def.tier}) — выпало ${rewardLabel}` +
-      (def.bonusCoins > 0 ? ` + ${def.bonusCoins} бонусных монет` : ""),
-  );
-  return {
-    ok: true,
-    result: {
-      code: redeem.code,
-      caseId: def.id,
-      caseName,
-      tierLabel: def.label,
-      tierStyle: def.style,
-      description: redeem.description,
-      reward,
-      bonusCoins: def.bonusCoins,
-    },
-  };
 }
 
 // --- Скин и плащ ---

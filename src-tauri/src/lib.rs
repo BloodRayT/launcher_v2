@@ -60,10 +60,9 @@ pub fn run() {
             // Java
             java::manager::check_java,
             java::manager::install_java,
-            // Sync, новости, промо, косметика, Telegram
+            // Sync, новости, косметика, Telegram
             core::sync::sync_profile,
             core::news::get_news,
-            core::promo::redeem_promo,
             core::cosmetics::list_cosmetics,
             core::cosmetics::upload_skin,
             core::cosmetics::fetch_ely_skin,

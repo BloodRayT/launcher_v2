@@ -165,15 +165,23 @@ export async function claimServerDaily(): Promise<ActionResult> {
   return null;
 }
 
-/** Активировать промокод. */
-export async function redeemServerPromo(code: string): Promise<ActionResult> {
+/** Результат активации промокода: выданный предмет (itemKey) и новый баланс. */
+export interface ServerPromoResult {
+  itemKey: string | null;
+  coins: number;
+}
+
+/** Активировать промокод на сервере (награда — монеты или предмет). */
+export async function redeemServerPromo(
+  code: string,
+): Promise<{ ok: true; result: ServerPromoResult } | { ok: false; error: string }> {
   const result = await invoke<RawResult & { item?: string }>("economy_redeem", { code });
   const error = applyError(result);
-  if (error) return error;
+  if (error) return { ok: false, error };
   economy.coins = result.coins ?? economy.coins;
   journalInfo("economy", `Промокод ${code.toUpperCase()} активирован`);
   void loadEconomy();
-  return null;
+  return { ok: true, result: { itemKey: result.item ?? null, coins: result.coins ?? economy.coins } };
 }
 
 /** Результат открытия кейса. */

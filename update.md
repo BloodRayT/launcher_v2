@@ -29,6 +29,24 @@
 
 ## Журнал
 
+### 2026-12-31 01:23 — промокоды: лаунчер переведён на серверную экономику
+
+- Причина жалобы: коды создаются в админ-панели (БД `promo_codes`), а модалка
+  «Промокод» в лаунчере проверяла их по старому `promocodes.yaml` → «Промокод не найден».
+- `ProfilePage.svelte`: модалка промокода теперь зовёт `redeemServerPromo`
+  (`POST /economy/promo` с идентичностью Ely.by или пиратского ника); экран успеха
+  показывает награду — предмет (из серверного каталога косметики) или «+N FT coins»;
+  подсказка обновлена (ссылка на promocodes.yaml убрана); задание «Активировать
+  промокод» (`bumpTask("promo")`) засчитывается как раньше.
+- `economy.svelte.ts`: `redeemServerPromo` возвращает результат активации
+  (`itemKey` + новый баланс) вместо просто «успех/ошибка».
+- Удалён мёртвый YAML-путь: `src/lib/utils/promo.ts`, `src-tauri/src/core/promo.rs`,
+  `src-tauri/resources/promocodes.yaml`, регистрация `redeem_promo` в `lib.rs`,
+  `openPromoCase`/`PromoOpenResult`/`PromoReward` в `profile.svelte.ts`.
+  (`promo-cases.ts` оставлен: `findPromoItem`/`PromoItemKind` нужны мистерий-кейсам.)
+- Проверка: `svelte-check` — 0 ошибок; `cargo test` — 66 passed / 0 failed
+  (3 теста удалённого `promo.rs` убрались из 69 — ожидаемо).
+
 ### 2026-12-31 01:40 — повторная проверка бана после входа; диагностика жалоб
 
 - `ban.svelte.ts`: добавлена `recheckBan()` — повторная регистрация установки на сервере.
