@@ -12,6 +12,7 @@
   import { launch } from "#lib/stores/launch.svelte.ts";
   import { journal, journalError, journalInfo } from "#lib/stores/journal.svelte.ts";
   import { errorText } from "#lib/utils/platform.ts";
+  import SupportCard from "#lib/components/SupportCard.svelte";
 
   interface UpdateAsset {
     name: string;
@@ -646,21 +647,8 @@
         </p>
       </div>
 
-      <!-- Разработка -->
-      <div class="glass rounded-2xl p-5">
-        <h2 class="mb-3 text-sm font-bold text-sand-50">Поддержка</h2>
-        <div class="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onclick={() => {
-              nav.developerQrOpen = true;
-            }}
-            class="rounded-xl bg-coal-700 px-4 py-2.5 text-sm font-semibold text-sand-50 transition-colors hover:bg-coal-600"
-          >
-            Написать разработчику (QR)
-          </button>
-        </div>
-      </div>
+      <!-- Поддержка: тикет администрации + свои сообщения с ответами -->
+      <SupportCard />
     </div>
   </div>
 

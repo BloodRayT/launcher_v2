@@ -10,8 +10,8 @@ use regex::Regex;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
+use crate::core::ban;
 use crate::core::config::load_config_inner;
-use crate::net::backend;
 
 const LOG_LIMIT: usize = 20_000;
 const MAX_GAME_LOG_READ: u64 = 2_000_000;
@@ -108,6 +108,8 @@ pub fn collect_feedback_log(app: AppHandle, history: Vec<String>) -> String {
             std::env::consts::ARCH
         ),
         String::new(),
+        format!("Лаунчер FenixCraft v{}", env!("CARGO_PKG_VERSION")),
+        String::new(),
         "=== Лаунчер ===".to_string(),
     ];
     let tail: Vec<&str> = history
@@ -166,67 +168,70 @@ pub fn collect_feedback_log(app: AppHandle, history: Vec<String>) -> String {
     format!("{prefix}{tail_chars}")
 }
 
-/// Отправить обращение разработчику вместе с очищенным журналом.
+/// Отправить обращение в поддержку (тикет).
+///
+/// Контракт бэкенда: `POST /api/launcher/feedback` — публичный эндпоинт, но
+/// личность игрока (токен Ely.by либо ник пиратки) подставляется заголовками
+/// через [`crate::core::economy::call`], поэтому тикет привязывается к аккаунту
+/// и админ видит, кто написал. Дополнительно уходит launcher-id установки.
+/// По желанию к тексту прикладывается очищенный журнал (личные строки, пути,
+/// IP и токены вырезаны — см. [`collect_feedback_log`]).
 #[tauri::command]
 pub async fn feedback_send(
     app: AppHandle,
+    kind: String,
     text: String,
     contact: Option<String>,
+    with_log: Option<bool>,
     history: Option<Vec<String>>,
 ) -> Result<Value, String> {
+    // Категории чипов формы поддержки: вопрос/предложение/ошибка уходят на бэкенд
+    // как есть (админ-панель показывает их без перевода), старые значения — совместимо.
+    let kind = match kind.trim() {
+        "вопрос" | "предложение" | "ошибка" | "bug" | "launcher" | "game" => kind.trim().to_string(),
+        _ => "other".to_string(),
+    };
+    let mut body_text = text.trim().chars().take(3600).collect::<String>();
+    if body_text.trim().is_empty() {
+        return Err("Опишите проблему — поле сообщения пустое.".to_string());
+    }
+    if with_log.unwrap_or(false) {
+        let log = collect_feedback_log(app.clone(), history.unwrap_or_default());
+        let room = 4000usize.saturating_sub(body_text.len());
+        let log: String = log.chars().take(room).collect();
+        body_text = format!(
+            "{body_text}\n\n=== Журнал лаунчера и игры (личными данными вырезаны) ===\n{log}"
+        );
+    }
+    let launcher_id = ban::load_or_create_launcher_id(&app).unwrap_or_default();
     let body = json!({
-        "text": text.trim().chars().take(5000).collect::<String>(),
-        "contact": contact.unwrap_or_default().chars().take(200).collect::<String>(),
-        "log": collect_feedback_log(app.clone(), history.unwrap_or_default()),
-        "version": env!("CARGO_PKG_VERSION"),
-        "os": std::env::consts::OS,
+        "kind": kind,
+        "text": body_text,
+        "contact": contact.unwrap_or_default().chars().take(120).collect::<String>(),
+        "launcherId": launcher_id,
     });
-    backend::mutate("POST", "/feedback", Some(body)).await
+    match crate::core::economy::call(&app, "POST", "/feedback", Some(body)).await {
+        Ok(value) => Ok(value),
+        Err(err) => Err(
+            err.get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("Не удалось отправить обращение.")
+                .to_string(),
+        ),
+    }
 }
 
+/// Мои обращения в поддержку вместе с ответами администрации.
+/// Тот же контракт, что и у экономики: `GET /api/launcher/economy/feedback/mine`.
 #[tauri::command]
-pub async fn feedback_mine() -> Value {
-    backend::get_or_fallback("/feedback/mine", &[]).await
-}
-
-#[tauri::command]
-pub async fn feedback_seen(upto: i64) -> Result<Value, String> {
-    backend::mutate("POST", "/feedback/seen", Some(json!({ "upto": upto }))).await
-}
-
-#[tauri::command]
-pub async fn feedback_inbox() -> Value {
-    backend::get_or_fallback("/feedback", &[]).await
-}
-
-#[tauri::command]
-pub async fn feedback_new() -> Value {
-    backend::get_or_fallback("/feedback/new", &[]).await
-}
-
-#[tauri::command]
-pub async fn feedback_mark(id: i64, done: bool) -> Result<Value, String> {
-    backend::mutate("PUT", &format!("/feedback/{id}"), Some(json!({ "done": done }))).await
-}
-
-#[tauri::command]
-pub async fn feedback_reply(id: i64, text: String) -> Result<Value, String> {
-    backend::mutate(
-        "POST",
-        &format!("/feedback/{id}/reply"),
-        Some(json!({ "text": text.trim().chars().take(4000).collect::<String>() })),
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn feedback_reply_ai(id: i64) -> Result<Value, String> {
-    backend::mutate("POST", &format!("/feedback/{id}/reply-ai"), Some(json!({}))).await
-}
-
-#[tauri::command]
-pub async fn feedback_delete(id: i64) -> Result<Value, String> {
-    backend::mutate("DELETE", &format!("/feedback/{id}"), None).await
+pub async fn feedback_mine(app: AppHandle) -> Value {
+    match crate::core::economy::call(&app, "GET", "/economy/feedback/mine", None).await {
+        Ok(mut body) => {
+            body["available"] = json!(true);
+            body
+        }
+        Err(err) => err,
+    }
 }
 
 /// Сохранить очищенный журнал в файл (например, для ручной отправки).

@@ -25,7 +25,8 @@ fn unavailable(error: &str) -> Value {
 }
 
 /// Собрать запрос с личностью игрока и отправить на бэкенд.
-async fn call(
+/// Используется и экономикой, и обращениями в поддержку ([`crate::core::feedback`]).
+pub(crate) async fn call(
     app: &AppHandle,
     method: &str,
     path: &str,

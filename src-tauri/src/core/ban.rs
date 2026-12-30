@@ -113,6 +113,27 @@ fn unavailable(launcher_id: String) -> AccessStatus {
     }
 }
 
+/// Краткая информация о ПК установки: ОС, разрядность, имя компьютера,
+/// число потоков CPU. Уходит на сервер в register (поле `pc`) и видна в
+/// админ-панели в бан-листе.
+fn pc_info() -> String {
+    let mut parts = vec![format!(
+        "{} {}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    )];
+    if let Ok(host) = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")) {
+        let host = host.trim();
+        if !host.is_empty() {
+            parts.push(format!("ПК {host}"));
+        }
+    }
+    if let Ok(threads) = std::thread::available_parallelism() {
+        parts.push(format!("CPU {} потоков", threads));
+    }
+    parts.join(", ")
+}
+
 /// Проверить доступ: зарегистрировать установку на сервере и узнать статус бана.
 ///
 /// Вызывается при старте лаунчера и вручную. При недоступности сервера игрок не
@@ -135,6 +156,7 @@ pub async fn check_access(app: AppHandle) -> AccessStatus {
         .json(&json!({
             "launcherId": launcher_id,
             "version": env!("CARGO_PKG_VERSION"),
+            "pc": pc_info(),
         }));
     match &session {
         Some(session) => request = request.bearer_auth(&session.access_token),

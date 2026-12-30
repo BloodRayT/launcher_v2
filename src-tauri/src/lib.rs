@@ -174,18 +174,11 @@ pub fn run() {
             core::admin::admin_join,
             core::admin::admin_news_save,
             core::admin::admin_news_delete,
-            // Обратная связь
+            // Обращения в поддержку (тикеты + ответы администрации)
             core::feedback::collect_feedback_log,
             core::feedback::save_feedback_log,
             core::feedback::feedback_send,
             core::feedback::feedback_mine,
-            core::feedback::feedback_seen,
-            core::feedback::feedback_inbox,
-            core::feedback::feedback_new,
-            core::feedback::feedback_mark,
-            core::feedback::feedback_reply,
-            core::feedback::feedback_reply_ai,
-            core::feedback::feedback_delete,
             // Уведомления Windows
             core::notify::notify,
             // Обновления лаунчера
