@@ -14,7 +14,8 @@
   import AccountModal from "#lib/components/AccountModal.svelte";
   import CoinsModal from "#lib/components/CoinsModal.svelte";
   import TelegramLinkModal from "#lib/components/TelegramLinkModal.svelte";
-  import DeveloperQrModal from "#lib/components/DeveloperQrModal.svelte";
+  import DeveloperContactModal from "#lib/components/DeveloperContactModal.svelte";
+  import AdminReplyModal from "#lib/components/AdminReplyModal.svelte";
   import BanModal from "#lib/components/BanModal.svelte";
   import AdminCabinet from "#lib/components/AdminCabinet.svelte";
   import BuildsPage from "#lib/components/pages/BuildsPage.svelte";
@@ -208,8 +209,11 @@
   {#if nav.telegramPromptOpen}
     <TelegramLinkModal />
   {/if}
-  {#if nav.developerQrOpen}
-    <DeveloperQrModal />
+  {#if nav.devContactOpen}
+    <DeveloperContactModal />
+  {/if}
+  {#if !ban.blocked}
+    <AdminReplyModal />
   {/if}
   {#if nav.adminOpen}
     <AdminCabinet />

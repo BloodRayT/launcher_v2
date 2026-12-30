@@ -12,7 +12,6 @@ export interface LauncherConfig {
   gameDir: string;
   memoryMb: number;
   javaPath: string;
-  elyClientId: string;
   autoUpdate: boolean;
   accountMode: "ely" | "offline";
   offlineNick: string;
@@ -40,7 +39,6 @@ export const DEFAULT_CONFIG: LauncherConfig = {
   gameDir: "",
   memoryMb: 2048,
   javaPath: "",
-  elyClientId: "",
   autoUpdate: true,
   accountMode: "ely",
   offlineNick: "Player",

@@ -18,8 +18,8 @@ export const nav = $state({
   firstAuthOpen: false,
   /** Окно предложения Telegram-2FA (после первого входа). */
   telegramPromptOpen: false,
-  /** Окно QR-кода «Написать разработчику». */
-  developerQrOpen: false,
+  /** Окно обращения «Написать разработчику». */
+  devContactOpen: false,
   /** Скрытый админ-кабинет (вход по паролю + 2FA; открывается 7 кликами по версии). */
   adminOpen: false,
 });

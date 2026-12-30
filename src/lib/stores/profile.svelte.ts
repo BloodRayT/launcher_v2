@@ -185,6 +185,8 @@ export const profile = $state({
   taskClaimed: [] as string[],
   /** Погашенные промокоды (в Tauri дополнительно проверяются в Rust). */
   usedPromoCodes: [] as string[],
+  /** Id тикетов с прочитанным ответом администрации: окно больше не всплывает. */
+  readFeedbackIds: [] as number[],
 });
 
 // --- Даты и ежедневный вход ---
@@ -735,6 +737,7 @@ interface PersistedProfile {
   taskProgress: Record<string, number>;
   taskClaimed: string[];
   usedPromoCodes: string[];
+  readFeedbackIds: number[];
 }
 
 function persistedSnapshot(): PersistedProfile {
@@ -774,11 +777,17 @@ function persistedSnapshot(): PersistedProfile {
     taskProgress: { ...profile.taskProgress },
     taskClaimed: [...profile.taskClaimed],
     usedPromoCodes: [...profile.usedPromoCodes],
+    readFeedbackIds: [...profile.readFeedbackIds],
   };
 }
 
 function asStringArray(value: unknown, fallback: string[]): string[] {
   return Array.isArray(value) ? value.filter((x): x is string => typeof x === "string") : fallback;
+}
+
+/** Отметить ответ администрации прочитанным: при следующем запуске не всплывать. */
+export function markFeedbackRead(id: number): void {
+  if (!profile.readFeedbackIds.includes(id)) profile.readFeedbackIds.push(id);
 }
 
 function loadPersistedProfile(): void {
@@ -872,6 +881,9 @@ function loadPersistedProfile(): void {
     }
     profile.taskClaimed = asStringArray(saved.taskClaimed, []);
     profile.usedPromoCodes = asStringArray(saved.usedPromoCodes, []);
+    profile.readFeedbackIds = Array.isArray(saved.readFeedbackIds)
+      ? saved.readFeedbackIds.filter((x): x is number => typeof x === "number" && Number.isFinite(x))
+      : [];
   } catch {
     // битые данные — начинаем с чистового профиля
   }

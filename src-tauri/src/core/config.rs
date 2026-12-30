@@ -20,8 +20,6 @@ pub struct LauncherConfig {
     pub memory_mb: u32,
     /// Путь к Java (пустой → автоподбор).
     pub java_path: String,
-    /// Client ID приложения Ely.by (OAuth2).
-    pub ely_client_id: String,
     /// Автоматически проверять обновления при запуске.
     pub auto_update: bool,
     /// "ely" | "offline".
@@ -53,7 +51,6 @@ impl Default for LauncherConfig {
             game_dir: String::new(),
             memory_mb: 2048,
             java_path: String::new(),
-            ely_client_id: String::new(),
             auto_update: true,
             account_mode: "ely".into(),
             offline_nick: "Player".into(),

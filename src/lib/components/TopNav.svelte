@@ -170,7 +170,7 @@
           role="menuitem"
           onclick={() => {
             socialOpen = false;
-            nav.developerQrOpen = true;
+            nav.devContactOpen = true;
           }}
           class="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-medium text-sand-300 transition-colors hover:bg-white/5 hover:text-sand-50"
         >

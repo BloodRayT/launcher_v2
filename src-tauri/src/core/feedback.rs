@@ -184,11 +184,14 @@ pub async fn feedback_send(
     contact: Option<String>,
     with_log: Option<bool>,
     history: Option<Vec<String>>,
+    ticket_id: Option<i64>,
 ) -> Result<Value, String> {
     // Категории чипов формы поддержки: вопрос/предложение/ошибка уходят на бэкенд
     // как есть (админ-панель показывает их без перевода), старые значения — совместимо.
     let kind = match kind.trim() {
-        "вопрос" | "предложение" | "ошибка" | "bug" | "launcher" | "game" => kind.trim().to_string(),
+        "вопрос" | "предложение" | "ошибка" | "баг" | "bug" | "launcher" | "game" => {
+            kind.trim().to_string()
+        }
         _ => "other".to_string(),
     };
     let mut body_text = text.trim().chars().take(3600).collect::<String>();
@@ -209,6 +212,7 @@ pub async fn feedback_send(
         "text": body_text,
         "contact": contact.unwrap_or_default().chars().take(120).collect::<String>(),
         "launcherId": launcher_id,
+        "ticketId": ticket_id.unwrap_or(0),
     });
     match crate::core::economy::call(&app, "POST", "/feedback", Some(body)).await {
         Ok(value) => Ok(value),

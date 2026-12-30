@@ -171,7 +171,7 @@
       <button
         type="button"
         class="rounded-xl border border-white/10 bg-coal-800 px-3 py-2 text-xs font-semibold text-sand-300 transition-colors hover:border-white/20 hover:text-sand-50"
-        onclick={() => (nav.developerQrOpen = true)}
+        onclick={() => (nav.devContactOpen = true)}
       >
         QR контактов
       </button>

@@ -571,22 +571,6 @@
         </div>
 
         <div>
-          <label for="settings-ely-client" class="mb-1.5 block text-xs font-semibold text-sand-300">
-            Ely.by Client ID
-          </label>
-          <input
-            id="settings-ely-client"
-            bind:value={settings.config.elyClientId}
-            spellcheck="false"
-            placeholder="Идентификатор OAuth2-приложения Ely.by"
-            class="glass-input w-full rounded-xl px-4 py-2.5 text-sm text-sand-50 placeholder:text-sand-500/60"
-          />
-          <p class="mt-2 text-xs text-sand-500">
-            Нужен только для расширенной интеграции Ely.by; для входа по логину/паролю не требуется.
-          </p>
-        </div>
-
-        <div>
           <label for="settings-authlib" class="mb-1.5 block text-xs font-semibold text-sand-300">
             Сервер скинов (authlib-injector)
           </label>
