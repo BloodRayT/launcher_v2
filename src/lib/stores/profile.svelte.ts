@@ -7,6 +7,7 @@ import {
   BACKGROUNDS,
   CLANS,
   FRAMES,
+  ICONS,
   NICK_GRADIENTS,
   findShopItem,
   type CaseDef,
@@ -165,6 +166,9 @@ export const profile = $state({
   ownedAvatars: ["avatar-1"] as string[],
   ownedBackgrounds: ["bg-fields"] as string[],
   ownedGradients: [] as string[],
+  ownedBadges: [] as string[],
+  /** Надетые значки профиля (до трёх), ids из ICONS. */
+  equippedBadges: [] as string[],
   friends: [] as Friend[],
   blocked: [] as string[],
   invisible: false,
@@ -437,8 +441,10 @@ export function deleteClan(clanId: string, actor: string, isAdmin = false): stri
 
 // --- Магазин, оформление, кейсы ---
 
-/** Купить предмет магазина за монеты (рамка/аватарка/фон/градиент). Возвращает текст ошибки или null. */
-export function buyShopItem(kind: "frame" | "avatar" | "background" | "gradient", id: string, price: number, name: string): string | null {
+export type ShopKind = "frame" | "avatar" | "background" | "gradient" | "badge";
+
+/** Купить предмет магазина за монеты (рамка/аватарка/фон/градиент/значок). Возвращает текст ошибки или null. */
+export function buyShopItem(kind: ShopKind, id: string, price: number, name: string): string | null {
   const owned =
     kind === "frame"
       ? profile.ownedFrames
@@ -446,7 +452,9 @@ export function buyShopItem(kind: "frame" | "avatar" | "background" | "gradient"
         ? profile.ownedAvatars
         : kind === "background"
           ? profile.ownedBackgrounds
-          : profile.ownedGradients;
+          : kind === "badge"
+            ? profile.ownedBadges
+            : profile.ownedGradients;
   if (owned.includes(id)) return null;
   if (profile.coins < price) return `Не хватает монет: нужно ${price}, у вас ${profile.coins}`;
   profile.coins -= price;
@@ -471,7 +479,7 @@ export function equipGradient(id: string | null): void {
   profile.gradientId = id;
 }
 
-export function ownsItem(kind: "frame" | "avatar" | "background" | "gradient", id: string): boolean {
+export function ownsItem(kind: ShopKind, id: string): boolean {
   const owned =
     kind === "frame"
       ? profile.ownedFrames
@@ -479,9 +487,28 @@ export function ownsItem(kind: "frame" | "avatar" | "background" | "gradient", i
         ? profile.ownedAvatars
         : kind === "background"
           ? profile.ownedBackgrounds
-          : profile.ownedGradients;
+          : kind === "badge"
+            ? profile.ownedBadges
+            : profile.ownedGradients;
   return owned.includes(id);
 }
+
+/** Надеть/снять значок профиля (не больше трёх одновременно). Возвращает текст ошибки или null. */
+export function toggleBadge(id: string): string | null {
+  if (!profile.ownedBadges.includes(id)) return "Значок ещё не куплен";
+  const idx = profile.equippedBadges.indexOf(id);
+  if (idx >= 0) {
+    profile.equippedBadges.splice(idx, 1);
+    return null;
+  }
+  if (profile.equippedBadges.length >= MAX_EQUIPPED_BADGES) {
+    return `Можно надеть не больше трёх значков (сейчас ${MAX_EQUIPPED_BADGES})`;
+  }
+  profile.equippedBadges.push(id);
+  return null;
+}
+
+export const MAX_EQUIPPED_BADGES = 3;
 
 export type OpenCaseResult =
   | { ok: true; id: string; name: string }
@@ -774,6 +801,8 @@ interface PersistedProfile {
   ownedAvatars: string[];
   ownedBackgrounds: string[];
   ownedGradients: string[];
+  ownedBadges: string[];
+  equippedBadges: string[];
   friends: Friend[];
   blocked: string[];
   invisible: boolean;
@@ -811,6 +840,8 @@ function persistedSnapshot(): PersistedProfile {
     ownedAvatars: [...profile.ownedAvatars],
     ownedBackgrounds: [...profile.ownedBackgrounds],
     ownedGradients: [...profile.ownedGradients],
+    ownedBadges: [...profile.ownedBadges],
+    equippedBadges: [...profile.equippedBadges],
     friends: profile.friends.map((f) => ({ ...f })),
     blocked: [...profile.blocked],
     invisible: profile.invisible,
@@ -891,6 +922,10 @@ function loadPersistedProfile(): void {
     profile.ownedAvatars = asStringArray(saved.ownedAvatars, profile.ownedAvatars);
     profile.ownedBackgrounds = asStringArray(saved.ownedBackgrounds, profile.ownedBackgrounds);
     profile.ownedGradients = asStringArray(saved.ownedGradients, profile.ownedGradients);
+    profile.ownedBadges = asStringArray(saved.ownedBadges, []).filter((id) => ICONS.some((i) => i.id === id));
+    profile.equippedBadges = asStringArray(saved.equippedBadges, [])
+      .filter((id) => ICONS.some((i) => i.id === id))
+      .slice(0, MAX_EQUIPPED_BADGES);
     if (Array.isArray(saved.friends)) {
       profile.friends = saved.friends.filter(
         (f): f is Friend => !!f && typeof f.nick === "string" && typeof f.online === "boolean" && typeof f.addedAt === "number",

@@ -174,15 +174,43 @@ export const AVATARS: ShopItem[] = [
   { id: "avatar-10", name: "Лягушка", price: 1500, style: "linear-gradient(135deg,#84cc16,#ea580c)", image: "/img/avatars/10.webp" },
 ];
 
+// Рамки аватара: пиксель-рамки из assets/ramka (лежат в static/img/frames).
 export const FRAMES: ShopItem[] = [
-  { id: "frame-basic", name: "Базовый", price: 0, style: "linear-gradient(135deg,#ffb066,#f4590a)" },
-  { id: "frame-phoenix", name: "Феникс", price: 3000, style: "linear-gradient(135deg,#ff8a1e,#b91c1c 55%,#ffd166)" },
-  { id: "frame-abyss", name: "Бездна", price: 3000, style: "linear-gradient(135deg,#6d28d9,#1e1b4b 55%,#c084fc)" },
-  { id: "frame-aurora", name: "Аврора", price: 3000, style: "linear-gradient(135deg,#67e8f9,#2563eb 50%,#a7f3d0)" },
-  { id: "frame-neon", name: "Неон", price: 3000, style: "linear-gradient(135deg,#f472b6,#7c3aed 50%,#22d3ee)" },
-  { id: "frame-dragon", name: "Дракон", price: 3000, style: "linear-gradient(135deg,#065f46,#f59e0b 55%,#7c2d12)" },
-  { id: "frame-angel", name: "Ангел", price: 3000, style: "linear-gradient(135deg,#fef3c7,#fbbf24 50%,#f5f0ea)" },
-  { id: "frame-demon", name: "Демон", price: 3000, style: "linear-gradient(135deg,#7f1d1d,#f97316 50%,#111827)" },
+  { id: "frame-basic", name: "Аквамарин", price: 0, style: "linear-gradient(135deg,#7dd3fc,#0369a1)", image: "/img/frames/1.webp" },
+  { id: "frame-2", name: "Флора", price: 1500, style: "linear-gradient(135deg,#65a30d,#365314)", image: "/img/frames/2.webp" },
+  { id: "frame-3", name: "Ангел", price: 1500, style: "linear-gradient(135deg,#fbbf24,#92400e)", image: "/img/frames/3.webp" },
+  { id: "frame-4", name: "Механизм", price: 1500, style: "linear-gradient(135deg,#b45309,#7f1d1d)", image: "/img/frames/4.webp" },
+  { id: "frame-5", name: "Аметист", price: 1500, style: "linear-gradient(135deg,#a855f7,#581c87)", image: "/img/frames/5.webp" },
+  { id: "frame-6", name: "Череп", price: 1500, style: "linear-gradient(135deg,#e7e5e4,#44403c)", image: "/img/frames/6.webp" },
+  { id: "frame-7", name: "Магма", price: 1500, style: "linear-gradient(135deg,#f97316,#7c2d12)", image: "/img/frames/7.webp" },
+  { id: "frame-8", name: "Посейдон", price: 1500, style: "linear-gradient(135deg,#14b8a6,#164e63)", image: "/img/frames/8.webp" },
+  { id: "frame-9", name: "Лес", price: 1500, style: "linear-gradient(135deg,#84cc16,#365314)", image: "/img/frames/9.webp" },
+  { id: "frame-10", name: "Космос", price: 1500, style: "linear-gradient(135deg,#8b5cf6,#312e81)", image: "/img/frames/10.webp" },
+];
+
+// Значки профиля: пиксель-иконки, вырезанные из спрайт-листов assets/ikon
+// (static/img/icons, по одному файлу на значок). Надеть можно до трёх.
+export const ICONS: ShopItem[] = [
+  { id: "icon-1", name: "Алмазный меч", price: 1000, style: "linear-gradient(135deg,#67e8f9,#0e7490)", image: "/img/icons/b11.webp" },
+  { id: "icon-2", name: "Кирка", price: 1000, style: "linear-gradient(135deg,#a5f3fc,#155e75)", image: "/img/icons/b12.webp" },
+  { id: "icon-3", name: "Сердце", price: 1000, style: "linear-gradient(135deg,#f87171,#991b1b)", image: "/img/icons/b13.webp" },
+  { id: "icon-4", name: "Звезда", price: 1000, style: "linear-gradient(135deg,#fde047,#a16207)", image: "/img/icons/b14.webp" },
+  { id: "icon-5", name: "Корона", price: 1000, style: "linear-gradient(135deg,#fbbf24,#b45309)", image: "/img/icons/b15.webp" },
+  { id: "icon-6", name: "Изумруд", price: 1000, style: "linear-gradient(135deg,#4ade80,#166534)", image: "/img/icons/b16.webp" },
+  { id: "icon-7", name: "Рогатый череп", price: 1000, style: "linear-gradient(135deg,#e7e5e4,#57534e)", image: "/img/icons/b17.webp" },
+  { id: "icon-8", name: "Зелье", price: 1000, style: "linear-gradient(135deg,#c084fc,#6b21a8)", image: "/img/icons/b18.webp" },
+  { id: "icon-9", name: "Монета", price: 1000, style: "linear-gradient(135deg,#fcd34d,#b45309)", image: "/img/icons/b19.webp" },
+  { id: "icon-10", name: "Костёр", price: 1000, style: "linear-gradient(135deg,#fb923c,#7c2d12)", image: "/img/icons/b110.webp" },
+  { id: "icon-11", name: "Скрещённые мечи", price: 1000, style: "linear-gradient(135deg,#7dd3fc,#1d4ed8)", image: "/img/icons/b21.webp" },
+  { id: "icon-12", name: "Железная кирка", price: 1000, style: "linear-gradient(135deg,#cbd5e1,#475569)", image: "/img/icons/b22.webp" },
+  { id: "icon-13", name: "Утренняя звезда", price: 1000, style: "linear-gradient(135deg,#fde047,#ca8a04)", image: "/img/icons/b23.webp" },
+  { id: "icon-14", name: "Алмаз", price: 1000, style: "linear-gradient(135deg,#67e8f9,#0e7490)", image: "/img/icons/b24.webp" },
+  { id: "icon-15", name: "Череп", price: 1000, style: "linear-gradient(135deg,#f5f5f4,#57534e)", image: "/img/icons/b25.webp" },
+  { id: "icon-16", name: "Золотая корона", price: 1000, style: "linear-gradient(135deg,#fbbf24,#92400e)", image: "/img/icons/b26.webp" },
+  { id: "icon-17", name: "Молния", price: 1000, style: "linear-gradient(135deg,#facc15,#a16207)", image: "/img/icons/b27.webp" },
+  { id: "icon-18", name: "Клевер", price: 1000, style: "linear-gradient(135deg,#4ade80,#166534)", image: "/img/icons/b28.webp" },
+  { id: "icon-19", name: "Крыло", price: 1000, style: "linear-gradient(135deg,#e2e8f0,#64748b)", image: "/img/icons/b29.webp" },
+  { id: "icon-20", name: "Огонь", price: 1000, style: "linear-gradient(135deg,#fb923c,#991b1b)", image: "/img/icons/b210.webp" },
 ];
 
 // Фоны профиля: пиксель-арт пейзажи из assets/fon (лежат в static/img/backgrounds).

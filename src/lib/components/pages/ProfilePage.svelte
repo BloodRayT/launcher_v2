@@ -8,6 +8,7 @@
     AVATARS,
     BACKGROUNDS,
     FRAMES,
+    ICONS,
     NICK_GRADIENTS,
     type ShopItem,
   } from "#lib/data/catalog.ts";
@@ -18,6 +19,7 @@
     type SkinCatalogItem,
   } from "#lib/data/cosmetics.ts";
   import { SITE_URL } from "#lib/data/social.ts";
+  import FramePreview from "#lib/components/FramePreview.svelte";
   import SkinPreview from "#lib/components/SkinPreview.svelte";
   import { launch } from "#lib/stores/launch.svelte.ts";
   import { journalInfo } from "#lib/stores/journal.svelte.ts";
@@ -25,6 +27,7 @@
     CASE_FREE_MINUTES,
     CASE_PAID_PRICE,
     CASE_RARITIES,
+    MAX_EQUIPPED_BADGES,
     MAX_FREE_CASES_PER_DAY,
     advanceCaseProgress,
     buyShopItem,
@@ -41,6 +44,7 @@
     profile,
     refreshCaseDay,
     setCloak,
+    toggleBadge,
     type MysteryCaseReward,
     type ProfileTab,
     type PromoOpenResult,
@@ -48,7 +52,7 @@
   import { errorText, openExternal } from "#lib/utils/platform.ts";
   import { redeemPromo } from "#lib/utils/promo.ts";
 
-  type ItemKind = "frame" | "avatar" | "background" | "gradient";
+  type ItemKind = "frame" | "avatar" | "background" | "gradient" | "badge";
   type ShopEntry = { kind: ItemKind; item: ShopItem; owned: boolean; active: boolean };
 
   interface ElySkinResponse {
@@ -126,6 +130,13 @@
       active: profile.gradientId === item.id,
     })),
   );
+  const badgeItems = $derived(
+    ICONS.map((item) => ({
+      item,
+      owned: ownsItem("badge", item.id),
+      active: profile.equippedBadges.includes(item.id),
+    })),
+  );
 
   // --- Магазин (секции как в макете: только за FT coins) ---
   const shopSections = $derived.by(() => {
@@ -143,15 +154,25 @@
                 ? profile.avatarId === item.id
                 : kind === "background"
                   ? profile.backgroundId === item.id
-                  : profile.gradientId === item.id,
+                  : kind === "badge"
+                    ? profile.equippedBadges.includes(item.id)
+                    : profile.gradientId === item.id,
         }));
     return [
-      { id: "frame", title: "Анимированные рамки", note: "только за FT coins", entries: build("frame", FRAMES) },
+      { id: "frame", title: "Рамки аватара", note: "только за FT coins", entries: build("frame", FRAMES) },
+      { id: "badge", title: "Значки", note: "только за FT coins · до трёх", entries: build("badge", ICONS) },
       { id: "avatar", title: "Аватарки", note: "только за FT coins", entries: build("avatar", AVATARS) },
       { id: "background", title: "Фоны профиля", note: "только за FT coins", entries: build("background", BACKGROUNDS) },
       { id: "gradient", title: "Градиенты ника", note: "только за FT coins", entries: build("gradient", NICK_GRADIENTS) },
     ];
   });
+
+  /** Надетые сейчас значки профиля (в порядке надевания). */
+  const equippedBadgeItems = $derived(
+    profile.equippedBadges
+      .map((id) => ICONS.find((i) => i.id === id))
+      .filter((i): i is ShopItem => !!i),
+  );
 
   // --- Кейсы ---
   const hasOnlineFriend = $derived(profile.friends.some((f) => f.online));
@@ -217,6 +238,7 @@
     if (kind === "frame") return profile.frameId === id;
     if (kind === "avatar") return profile.avatarId === id;
     if (kind === "background") return profile.backgroundId === id;
+    if (kind === "badge") return profile.equippedBadges.includes(id);
     return profile.gradientId === id;
   }
 
@@ -228,6 +250,16 @@
         notice = { kind: "error", text: err };
         return;
       }
+    }
+    if (kind === "badge") {
+      const err = toggleBadge(item.id);
+      if (err) {
+        notice = { kind: "error", text: err };
+        return;
+      }
+      notice = { kind: "ok", text: profile.equippedBadges.includes(item.id) ? `Надето: ${item.name}` : `Значок снят: ${item.name}` };
+      if (fromModal) itemModal = null;
+      return;
     }
     if (kind === "frame") equipFrame(item.id);
     else if (kind === "avatar") equipAvatar(item.id);
@@ -468,25 +500,28 @@
   <!-- Шапка профиля -->
   <div class="mb-4 flex shrink-0 flex-wrap items-center gap-4">
     <div class="flex min-w-0 items-center gap-3">
-      <span class="inline-block shrink-0 rounded-full p-1" style="background-image: {frame.style}">
-        {#if avatar.image}
-          <img src={avatar.image} alt="Аватар" class="h-11 w-11 rounded-full [image-rendering:pixelated]" />
-        {:else}
-          <span
-            class="font-display grid h-11 w-11 place-items-center rounded-full bg-coal-800 text-lg font-extrabold text-white"
-            >{letter}</span
-          >
-        {/if}
-      </span>
+      <FramePreview {frame} avatarImage={avatar.image ?? null} {letter} size={60} />
       <div class="min-w-0">
-        <h1
-          class="truncate text-2xl leading-tight font-extrabold {gradient
-            ? 'bg-clip-text text-transparent'
-            : 'text-sand-50'}"
-          style={gradient ? `background-image: ${gradient.style}` : undefined}
-        >
-          {nick}
-        </h1>
+        <div class="flex items-center gap-1.5">
+          {#each equippedBadgeItems as badge (badge.id)}
+            {#if badge.image}
+              <img
+                src={badge.image}
+                alt={badge.name}
+                title={badge.name}
+                class="h-5 w-5 shrink-0 [image-rendering:pixelated]"
+              />
+            {/if}
+          {/each}
+          <h1
+            class="truncate text-2xl leading-tight font-extrabold {gradient
+              ? 'bg-clip-text text-transparent'
+              : 'text-sand-50'}"
+            style={gradient ? `background-image: ${gradient.style}` : undefined}
+          >
+            {nick}
+          </h1>
+        </div>
         <p class="text-[11px] text-sand-500">{accountLabel}</p>
       </div>
     </div>
@@ -533,25 +568,21 @@
             <div class="h-28 w-full" style="background-image: {background.style}"></div>
           {/if}
           <div class="px-5 pb-5">
-            <div class="-mt-10 mb-3 inline-block rounded-full p-1" style="background-image: {frame.style}; box-shadow: 0 0 22px rgb(244 89 10 / 0.3)">
-              {#if avatar.image}
-                <img
-                  src={avatar.image}
-                  alt="Аватар"
-                  class="h-20 w-20 rounded-full bg-coal-800 [image-rendering:pixelated]"
-                />
-              {:else}
-                <span
-                  class="font-display grid h-20 w-20 place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-white"
-                  >{letter}</span
-                >
-              {/if}
+            <div class="-mt-10 mb-3 inline-block">
+              <FramePreview {frame} avatarImage={avatar.image ?? null} {letter} size={112} glow />
             </div>
-            <div
-              class="truncate text-xl font-extrabold {gradient ? 'bg-clip-text text-transparent' : 'text-sand-50'}"
-              style={gradient ? `background-image: ${gradient.style}` : undefined}
-            >
-              {nick}
+            <div class="flex items-center gap-1.5">
+              {#each equippedBadgeItems as badge (badge.id)}
+                {#if badge.image}
+                  <img src={badge.image} alt={badge.name} title={badge.name} class="h-5 w-5 shrink-0 [image-rendering:pixelated]" />
+                {/if}
+              {/each}
+              <div
+                class="truncate text-xl font-extrabold {gradient ? 'bg-clip-text text-transparent' : 'text-sand-50'}"
+                style={gradient ? `background-image: ${gradient.style}` : undefined}
+              >
+                {nick}
+              </div>
             </div>
             <p class="mt-0.5 text-xs text-sand-500">{accountLabel}</p>
 
@@ -567,6 +598,12 @@
               <div class="flex justify-between gap-3">
                 <dt>Градиент ника</dt>
                 <dd class="truncate font-semibold text-sand-100">{gradient ? gradient.name : "нет"}</dd>
+              </div>
+              <div class="flex justify-between gap-3">
+                <dt>Значки</dt>
+                <dd class="truncate font-semibold text-sand-100">
+                  {equippedBadgeItems.length ? equippedBadgeItems.map((b) => b.name).join(", ") : "нет"}
+                </dd>
               </div>
             </dl>
           </div>
@@ -586,19 +623,8 @@
                     : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
                   title={entry.owned ? `Надеть: ${entry.item.name}` : `Купить за ${entry.item.price} FT coins`}
                 >
-                  <span class="mx-auto block h-10 w-10 rounded-full p-0.5" style="background-image: {entry.item.style}">
-                    {#if avatar.image}
-                      <img
-                        src={avatar.image}
-                        alt=""
-                        class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated]"
-                      />
-                    {:else}
-                      <span
-                        class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-[11px] font-bold text-sand-200"
-                        >{letter}</span
-                      >
-                    {/if}
+                  <span class="flex justify-center">
+                    <FramePreview frame={entry.item} avatarImage={avatar.image ?? null} {letter} size={52} />
                   </span>
                   <span class="mt-1.5 block truncate text-[11px] font-semibold text-sand-100">{entry.item.name}</span>
                   <span
@@ -716,6 +742,50 @@
                     style="background-image: {entry.item.style}">{nick}</span
                   >
                   <span class="mt-1 block truncate text-[11px] font-semibold text-sand-100">{entry.item.name}</span>
+                  <span
+                    class="block text-[10px] {entry.active
+                      ? 'text-ember-300'
+                      : entry.owned
+                        ? 'text-sand-500'
+                        : 'text-amber-400'}">{entry.active ? "Надет" : entry.owned ? "Есть" : `${entry.item.price} FT`}</span
+                  >
+                </button>
+              {/each}
+            </div>
+          </div>
+
+          <div class="glass rounded-2xl p-4">
+            <h2 class="mb-2.5 text-sm font-bold text-sand-50">Значки</h2>
+            <p class="mb-2.5 text-[11px] text-sand-500">
+              Надето {equippedBadgeItems.length} из {MAX_EQUIPPED_BADGES} — значки показываются перед ником.
+            </p>
+            <div class="grid grid-cols-5 gap-2">
+              {#each badgeItems as entry (entry.item.id)}
+                <button
+                  type="button"
+                  onclick={() => tryEquip("badge", entry.item)}
+                  class="rounded-xl border p-2 text-center transition-colors {entry.active
+                    ? 'border-ember-400/70 bg-ember-500/10'
+                    : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
+                  title={entry.owned ? (entry.active ? "Снять значок" : `Надеть: ${entry.item.name}`) : `Купить за ${entry.item.price} FT coins`}
+                >
+                  <span class="mx-auto block h-10 w-10">
+                    {#if entry.item.image}
+                      <img
+                        src={entry.item.image}
+                        alt="Значок «{entry.item.name}»"
+                        class="h-full w-full object-contain [image-rendering:pixelated] {entry.owned
+                          ? ''
+                          : 'opacity-60'}"
+                      />
+                    {:else}
+                      <span
+                        class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-[11px] font-bold text-sand-200"
+                        >{entry.item.name.charAt(0)}</span
+                      >
+                    {/if}
+                  </span>
+                  <span class="mt-1.5 block truncate text-[11px] font-semibold text-sand-100">{entry.item.name}</span>
                   <span
                     class="block text-[10px] {entry.active
                       ? 'text-ember-300'
@@ -877,20 +947,24 @@
                 >
                   {#if entry.kind === "frame"}
                     <div class="grid h-24 w-full place-items-center rounded-xl bg-coal-800/60">
-                      <span class="block h-16 w-16 rounded-full p-1" style="background-image: {entry.item.style}">
-                        {#if avatar.image}
-                          <img
-                            src={avatar.image}
-                            alt=""
-                            class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated]"
-                          />
-                        {:else}
-                          <span
-                            class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-lg font-extrabold text-sand-100"
-                            >{letter}</span
-                          >
-                        {/if}
-                      </span>
+                      <FramePreview frame={entry.item} avatarImage={avatar.image ?? null} {letter} size={72} />
+                    </div>
+                  {:else if entry.kind === "badge"}
+                    <div class="grid h-24 w-full place-items-center rounded-xl bg-coal-800/60">
+                      {#if entry.item.image}
+                        <img
+                          src={entry.item.image}
+                          alt="Значок «{entry.item.name}»"
+                          class="h-16 w-16 object-contain [image-rendering:pixelated] {entry.owned
+                            ? ''
+                            : 'opacity-60'}"
+                        />
+                      {:else}
+                        <span
+                          class="grid h-16 w-16 place-items-center rounded-full bg-coal-800 text-xl font-bold text-sand-200"
+                          >{entry.item.name.charAt(0)}</span
+                        >
+                      {/if}
                     </div>
                   {:else if entry.kind === "avatar"}
                     <div class="grid h-24 w-full place-items-center rounded-xl bg-coal-800/60">
@@ -1179,19 +1253,22 @@
 
       <div class="mt-4 grid min-h-[170px] place-items-center rounded-2xl bg-coal-900/50 p-4">
         {#if itemModal.kind === "frame"}
-          <span class="block h-32 w-32 rounded-full p-2" style="background-image: {itemModal.item.style}">
-            {#if avatar.image}
-              <img
-                src={avatar.image}
-                alt=""
-                class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated]"
-              />
-            {:else}
-              <span class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-sand-100">
-                {letter}
-              </span>
-            {/if}
-          </span>
+          <FramePreview frame={itemModal.item} avatarImage={avatar.image ?? null} {letter} size={144} />
+        {:else if itemModal.kind === "badge"}
+          {#if itemModal.item.image}
+            <img
+              src={itemModal.item.image}
+              alt="Значок «{itemModal.item.name}»"
+              class="h-32 w-32 object-contain [image-rendering:pixelated] {ownsItem("badge", itemModal.item.id)
+                ? ''
+                : 'opacity-60'}"
+            />
+          {:else}
+            <span
+              class="grid h-32 w-32 place-items-center rounded-full bg-coal-800 text-4xl font-bold text-sand-200"
+              >{itemModal.item.name.charAt(0)}</span
+            >
+          {/if}
         {:else if itemModal.kind === "avatar"}
           <img
             src={itemModal.item.image}
