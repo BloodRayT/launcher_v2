@@ -222,12 +222,10 @@ fn scan_java_inner() -> Vec<JavaInstall> {
 
     // java из PATH (если не пересёкся с предыдущими).
     let path_exe = if cfg!(windows) { "java.exe" } else { "java" };
-    if let Ok(output) = Command::new("where").arg(path_exe).output().or_else(|_| {
-        let mut c = Command::new("which");
-        c.arg(path_exe);
-        no_window(&mut c);
-        c.output()
-    }) {
+    let mut finder = Command::new(if cfg!(windows) { "where" } else { "which" });
+    finder.arg(path_exe);
+    no_window(&mut finder);
+    if let Ok(output) = finder.output() {
         if output.status.success() {
             let text = String::from_utf8_lossy(&output.stdout);
             if let Some(first) = text.lines().next() {

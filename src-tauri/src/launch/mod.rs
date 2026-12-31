@@ -197,17 +197,19 @@ pub async fn launch_profile(
     );
 
     // Версия Minecraft: ванильный клиент, библиотеки, ассеты и загрузчик.
+    // ensure_vanilla идемпотентна: файлы с верной суммой пропускаются, недостающие
+    // докачиваются — запуск сам восстанавливает прерванную установку (как в v1).
+    if let Err(err) = versions::ensure_vanilla(&game_dir, &mc, &rep, download.inner()).await {
+        if is_cancelled_error(&err) {
+            return fail("Запуск отменён".into());
+        }
+        return fail(format!("Не удалось установить Minecraft {mc}: {err}"));
+    }
     let version_ready = !profile.resolved_version.is_empty()
         && versions::resolve_version(&game_dir, &profile.resolved_version).is_ok();
     let resolved_id = if version_ready {
         profile.resolved_version.clone()
     } else {
-        if let Err(err) = versions::ensure_vanilla(&game_dir, &mc, &rep, download.inner()).await {
-            if is_cancelled_error(&err) {
-                return fail("Запуск отменён".into());
-            }
-            return fail(format!("Не удалось установить Minecraft {mc}: {err}"));
-        }
         // Проверяем Java уже по фактической версии (например, 26.x → 25).
         let java = match ensure_java_for_launch(&app, &mc, &config, download.inner(), &rep).await {
             Ok(path) => path,

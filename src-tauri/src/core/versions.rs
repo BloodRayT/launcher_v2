@@ -335,6 +335,32 @@ async fn run_jobs(
     Ok(())
 }
 
+/// Артефакт библиотеки: новый формат Mojang (`downloads.artifact`) или старый (`artifact`).
+fn lib_artifact(lib: &Value) -> Option<&Value> {
+    lib.get("downloads")
+        .and_then(|downloads| downloads.get("artifact"))
+        .or_else(|| lib.get("artifact"))
+        .filter(|artifact| artifact.is_object())
+}
+
+/// Нативы чужой ОС или архитектуры не нужны: их не скачиваем и не кладём в classpath
+/// (в 1.19+ нативы идут отдельными записями без правила по архитектуре, как в v1).
+fn is_wrong_native_arch(rel_path: &str, os: &str) -> bool {
+    let lower = rel_path.to_lowercase();
+    let foreign_os = (os != "osx"
+        && (lower.contains("java-objc-bridge")
+            || lower.contains("natives-macos")
+            || lower.contains("natives-osx")))
+        || (os != "linux" && lower.contains("natives-linux"))
+        || (os != "windows" && lower.contains("natives-windows"));
+    let foreign_arch = cfg!(target_arch = "x86_64")
+        && (lower.contains("arm64")
+            || lower.contains("aarch64")
+            || lower.contains("natives-windows-x86")
+            || lower.contains("natives-linux-arm"));
+    foreign_os || foreign_arch
+}
+
 /// Установить ванильную версию Minecraft (клиент, библиотеки, нативы, ассеты).
 /// Возвращает требуемую мажорную версию Java.
 pub async fn ensure_vanilla(
@@ -371,19 +397,25 @@ pub async fn ensure_vanilla(
             if !rules_allow(lib.get("rules"), &features) {
                 continue;
             }
-            if let Some(artifact) = lib.get("artifact").filter(|a| a.is_object()) {
+            if let Some(artifact) = lib_artifact(lib) {
                 if let Some(url) = artifact["url"].as_str() {
                     if !url.is_empty() {
                         if let Some(path) = artifact["path"].as_str() {
-                            let Some(dest) = crate::security::integrity::safe_join(&libraries_dir, path) else {
-                                return Err(format!("Недопустимый путь библиотеки: {path}"));
-                            };
-                            jobs.push(DownloadJob {
-                                dest,
-                                url: url.to_string(),
-                                hash: Hash::Sha1(artifact["sha1"].as_str().unwrap_or_default().to_string()),
-                                max: LIBRARY_MAX,
-                            });
+                            if !is_wrong_native_arch(path, current_os()) {
+                                let Some(dest) = crate::security::integrity::safe_join(&libraries_dir, path) else {
+                                    return Err(format!("Недопустимый путь библиотеки: {path}"));
+                                };
+                                // Нативы нового формата (jar с "-natives-") распаковать перед запуском.
+                                if path.contains("natives-") {
+                                    native_archives.push((dest.clone(), natives_dir.clone()));
+                                }
+                                jobs.push(DownloadJob {
+                                    dest,
+                                    url: url.to_string(),
+                                    hash: Hash::Sha1(artifact["sha1"].as_str().unwrap_or_default().to_string()),
+                                    max: LIBRARY_MAX,
+                                });
+                            }
                         }
                     }
                 }
@@ -641,9 +673,12 @@ pub fn library_paths(resolved: &ResolvedVersion, features: &BTreeMap<String, boo
         if !rules_allow(lib.get("rules"), features) {
             continue;
         }
-        let Some(artifact) = lib.get("artifact").filter(|a| a.is_object()) else { continue };
+        let Some(artifact) = lib_artifact(lib) else { continue };
         let Some(path) = artifact["path"].as_str() else { continue };
         if path.is_empty() {
+            continue;
+        }
+        if is_wrong_native_arch(path, current_os()) {
             continue;
         }
         if !out.contains(&path.to_string()) {
@@ -683,5 +718,70 @@ mod tests {
         ];
         let out = expand_args(&args, &default_features());
         assert_eq!(out, vec!["--username", "${auth_player_name}"]);
+    }
+
+    #[test]
+    fn artifact_reads_new_and_old_format() {
+        // Mojang 1.19+: путь лежит в downloads.artifact, верхнего уровня artifact нет.
+        let new_format = json!({"name": "a:b:1", "downloads": {"artifact": {"path": "a/b/1/b-1.jar"}}});
+        assert_eq!(
+            lib_artifact(&new_format).and_then(|artifact| artifact["path"].as_str()),
+            Some("a/b/1/b-1.jar")
+        );
+        let old_format = json!({"name": "a:b:1", "artifact": {"path": "a/b/1/b-1.jar"}});
+        assert_eq!(
+            lib_artifact(&old_format).and_then(|artifact| artifact["path"].as_str()),
+            Some("a/b/1/b-1.jar")
+        );
+    }
+
+    #[test]
+    fn wrong_native_arch_is_filtered() {
+        // Чужая архитектура (x86 на x64) и чужие ОС отбрасываются.
+        if cfg!(target_arch = "x86_64") {
+            assert!(is_wrong_native_arch(
+                "org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-windows-x86.jar",
+                "windows"
+            ));
+        }
+        assert!(is_wrong_native_arch(
+            "org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-linux.jar",
+            "windows"
+        ));
+        assert!(is_wrong_native_arch(
+            "org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-macos.jar",
+            "windows"
+        ));
+        // Нативы текущей ОС и обычные библиотеки остаются.
+        assert!(!is_wrong_native_arch(
+            "org/lwjgl/lwjgl-glfw/3.3.3/lwjgl-glfw-3.3.3-natives-windows.jar",
+            "windows"
+        ));
+        assert!(!is_wrong_native_arch(
+            "com/google/guava/guava/32.1.3-jre/guava-32.1.3-jre.jar",
+            "windows"
+        ));
+    }
+
+    #[test]
+    fn library_paths_read_downloads_artifact() {
+        // Регресс: classpath строился только по верхнему уровню artifact и был пустым.
+        let resolved = ResolvedVersion {
+            id: "1.21.1".into(),
+            root_id: "1.21.1".into(),
+            main_class: String::new(),
+            libraries: vec![json!({
+                "name": "com.google.guava:guava:32.1.3-jre",
+                "downloads": {"artifact": {"path": "com/google/guava/guava/32.1.3-jre/guava-32.1.3-jre.jar"}}
+            })],
+            jvm_args: vec![],
+            game_args: vec![],
+            minecraft_arguments: None,
+            asset_index_id: "17".into(),
+            java_major: 21,
+            version_type: "release".into(),
+        };
+        let paths = library_paths(&resolved, &default_features());
+        assert_eq!(paths, vec!["com/google/guava/guava/32.1.3-jre/guava-32.1.3-jre.jar"]);
     }
 }

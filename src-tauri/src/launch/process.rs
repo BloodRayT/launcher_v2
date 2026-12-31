@@ -191,10 +191,11 @@ pub fn build_args(opts: &LaunchOptions) -> Vec<String> {
     let features = default_features();
     let sep = if cfg!(windows) { ";" } else { ":" };
     let classpath = classpath_entries(opts).join(sep);
+    // Нативы распакованы ensure_vanilla в папку корневой (ванильной) версии.
     let natives = opts
         .game_dir
         .join("versions")
-        .join(&opts.version_id)
+        .join(&opts.root_id)
         .join("natives");
     let memory = opts.memory_mb.clamp(512, 65536);
     let mut vars: HashMap<&str, String> = HashMap::new();
