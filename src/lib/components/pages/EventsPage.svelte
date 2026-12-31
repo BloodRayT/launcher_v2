@@ -5,6 +5,7 @@
   import {
     events,
     loadEvents,
+    loadWins,
     joinEvent,
     leaveEvent,
     type ServerEvent,
@@ -19,6 +20,7 @@
 
   onMount(() => {
     void loadEvents();
+    void loadWins();
   });
 
   /** Человекочитаемое имя предмета: minecraft:diamond -> diamond. */
@@ -123,6 +125,31 @@
             </div>
           </article>
         {/each}
+      </div>
+    {/if}
+
+    <!-- История призов: что админ выдал за выполненные ивенты -->
+    {#if events.wins.length > 0}
+      <div class="glass mt-4 rounded-2xl p-4">
+        <h2 class="text-sm font-bold text-sand-50">Ваши призы за ивенты</h2>
+        <ul class="mt-2 space-y-1.5">
+          {#each events.wins as win, idx (win.eventId + "-" + idx)}
+            <li
+              class="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-coal-800/70 px-3 py-2 text-xs"
+            >
+              <span class="font-semibold text-sand-100">{win.title}</span>
+              <span class="flex items-center gap-2 text-sand-300">
+                {#if win.coins > 0}🪙 {win.coins}{/if}
+                {#if win.item}
+                  🎁 {itemLabel(win.item)}{win.qty > 1 ? ` ×${win.qty}` : ""}
+                {/if}
+                {#if win.itemGiven}
+                  <span class="font-bold text-emerald-300">выдано</span>
+                {/if}
+              </span>
+            </li>
+          {/each}
+        </ul>
       </div>
     {/if}
   </div>

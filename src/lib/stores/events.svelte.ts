@@ -33,8 +33,21 @@ export interface EventsState {
   available: boolean;
   error: string;
   events: ServerEvent[];
+  /** История призов игрока (выданные админом за выполненные ивенты). */
+  wins: ServerWin[];
   /** Идёт запрос (чтобы не дёргать кнопки дважды). */
   busy: boolean;
+}
+
+/** Выданный приз (ответ /events/wins). */
+export interface ServerWin {
+  eventId: number;
+  title: string;
+  coins: number;
+  item: string;
+  qty: number;
+  /** Предмет выдан на сервере (монеты начисляются сразу). */
+  itemGiven: boolean;
 }
 
 export const events = $state<EventsState>({
@@ -42,6 +55,7 @@ export const events = $state<EventsState>({
   available: false,
   error: "",
   events: [],
+  wins: [],
   busy: false,
 });
 
@@ -75,6 +89,16 @@ export async function loadEvents(): Promise<void> {
     journalWarn("events", `Ивенты недоступны: ${events.error}`);
   } finally {
     events.busy = false;
+  }
+}
+
+/** История призов игрока; при недоступности сервера — пустой список. */
+export async function loadWins(): Promise<void> {
+  try {
+    const result = await invoke<RawResult & { wins?: ServerWin[] }>("event_wins");
+    events.wins = result.available === false ? [] : result.wins ?? [];
+  } catch {
+    events.wins = [];
   }
 }
 
