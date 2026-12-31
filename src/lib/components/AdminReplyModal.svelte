@@ -75,62 +75,56 @@
     aria-modal="true"
     aria-labelledby="admin-reply-title"
   >
-    <div class="relative w-full max-w-lg rounded-2xl border border-white/10 bg-coal-900 p-7 shadow-2xl">
+    <!-- Окно нарисовано ассетом пользователя (static/img/admin-window.webp):
+         текст ответа и поле ответа живут на панели сообщения, кнопки — поверх
+         запечённых. Пропорции контейнера = пропорциям картинки (3:4), координаты
+         оверлеев в процентах попадают точно в дизайн. -->
+    <div class="relative aspect-[3/4] h-[min(94vh,1080px)]" style="container-type: size">
+      <h1 id="admin-reply-title" class="sr-only">Сообщение от администрации</h1>
+      <img src="/img/admin-window.webp" alt="" class="absolute inset-0 h-full w-full object-contain" draggable="false" />
+
       <button
         type="button"
         onclick={finish}
-        class="absolute top-4 right-4 grid h-8 w-8 place-items-center rounded-full bg-coal-800 text-sand-300 transition hover:bg-coal-700 hover:text-sand-50"
+        class="absolute left-[86.4%] top-[22.4%] aspect-square w-[7%] rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-ember-300"
         aria-label="Закрыть окно"
+      ></button>
+
+      <div class="absolute left-[8.5%] top-[49.2%] flex h-[27.5%] w-[83%] flex-col gap-[1.5cqw] rounded-2xl border border-white/10 bg-[#20130e]/95 p-[3%]">
+        <div class="min-h-0 flex-1 overflow-y-auto pr-[1%]">
+          <p class="text-[2.1cqw] leading-relaxed whitespace-pre-wrap text-sand-100">{unread.reply}</p>
+        </div>
+        <label for="admin-reply-answer" class="sr-only">Ответ администрации</label>
+        <textarea
+          id="admin-reply-answer"
+          bind:value={answer}
+          rows="2"
+          spellcheck="false"
+          placeholder="Введите ответное сообщение администрации..."
+          class="w-full resize-none rounded-lg border border-white/10 bg-black/40 px-[2.5%] py-[2%] text-[1.9cqw] text-sand-50 placeholder:text-sand-500/70"
+        ></textarea>
+        {#if error}
+          <p class="text-[1.7cqw] font-semibold text-red-300">{error}</p>
+        {/if}
+      </div>
+
+      <button
+        type="button"
+        onclick={finish}
+        class="absolute left-[8.8%] top-[78.2%] h-[6.8%] w-[32%] rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        aria-label="Закрыть"
+      ></button>
+      <button
+        type="button"
+        onclick={sendAnswer}
+        disabled={sending || !answer.trim()}
+        class="absolute left-[42.4%] top-[78.2%] h-[6.8%] w-[49%] rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        aria-label="Отправить сообщение"
       >
-        <svg class="h-3.5 w-3.5" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-          <path d="M3 3l8 8M11 3l-8 8" stroke-linecap="round" />
-        </svg>
+        {#if sending || !answer.trim()}
+          <span class="absolute inset-0 rounded-full bg-coal-950/50" aria-hidden="true"></span>
+        {/if}
       </button>
-
-      <h1 id="admin-reply-title" class="flex items-center gap-2 text-xl font-extrabold text-sand-50">
-        Сообщение от администрации
-        <svg class="h-5 w-5 text-ember-400" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
-          <path d="M8 1.5l5 2v4c0 3.2-2.1 5.6-5 6.9-2.9-1.3-5-3.7-5-6.9v-4l5-2z" stroke-linejoin="round" />
-        </svg>
-      </h1>
-
-      <div class="mt-4 max-h-48 overflow-y-auto rounded-xl border border-white/10 bg-coal-800 p-4">
-        <p class="text-sm leading-relaxed whitespace-pre-wrap text-sand-100">{unread.reply}</p>
-      </div>
-
-      <label for="admin-reply-answer" class="mt-3 mb-1.5 block text-xs font-semibold text-sand-300">
-        Ответ администрации
-      </label>
-      <textarea
-        id="admin-reply-answer"
-        bind:value={answer}
-        rows="3"
-        spellcheck="false"
-        placeholder="Введите ответное сообщение администрации..."
-        class="glass-input w-full resize-y rounded-xl px-4 py-2.5 text-sm text-sand-50 placeholder:text-sand-500/60"
-      ></textarea>
-
-      {#if error}
-        <p class="mt-2 text-xs font-semibold text-red-300">{error}</p>
-      {/if}
-
-      <div class="mt-4 flex items-center justify-end gap-2">
-        <button
-          type="button"
-          onclick={finish}
-          class="rounded-xl bg-coal-800 px-5 py-2.5 text-sm font-semibold text-sand-300 hover:bg-coal-700 hover:text-sand-50"
-        >
-          Закрыть
-        </button>
-        <button
-          type="button"
-          onclick={sendAnswer}
-          disabled={sending || !answer.trim()}
-          class="ember-glow rounded-xl bg-gradient-to-b from-ember-400 to-ember-500 px-5 py-2.5 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50"
-        >
-          Отправить сообщение
-        </button>
-      </div>
     </div>
   </div>
 {/if}

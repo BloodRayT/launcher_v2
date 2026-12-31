@@ -31,6 +31,7 @@
   import { ban, checkBan } from "#lib/stores/ban.svelte.ts";
   import { launch } from "#lib/stores/launch.svelte.ts";
   import { journalInfo } from "#lib/stores/journal.svelte.ts";
+  import { loadEconomy } from "#lib/stores/economy.svelte.ts";
   import { errorText } from "#lib/utils/platform.ts";
 
   interface NewsFeed {
@@ -123,6 +124,8 @@
         nav.firstAuthOpen = true;
       }
       void loadNews();
+      // Серверный баланс нужен для корректной дельты промокода и будущих операций экономики.
+      void loadEconomy();
     })();
   });
 </script>

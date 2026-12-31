@@ -28,6 +28,72 @@
 ---
 
 ## Журнал
+### 2026-12-31 12:10 — окна Бана, Сообщений администрации и Обновления на ассетах пользователя
+
+- Пользовательские макеты (`C:\LLM\Development\screen\Бан.webp`, `Администрация.webp`,
+  `Обновление.webp`, 864×1152, альфа) скопированы в `static/img/` как
+  `ban-window.webp`, `admin-window.webp`, `update-window.webp`.
+- Три модалки переписаны под «окно-картинку»: контейнер `aspect-[3/4]`
+  (`container-type: size`), фон = ассет `object-contain`, живые данные наложены
+  поверх запечённых заглушек через процентные координаты, текст в `cqw`-единицах
+  масштабируется вместе с окном:
+  - `BanModal.svelte`: панель срока/причины/аккаунта поверх панели даты, настоящая
+    QR-canvas поверх макетного QR, кнопка-ссылка на разработчика, X и «Закрыть» →
+    `closeLauncher` (при бане единственный выход сохранён).
+  - `AdminReplyModal.svelte`: панель сообщения — текст ответа + textarea для ответа
+    администрации; кнопки «Закрыть»/«Отправить сообщение» поверх запечённых,
+    X → finish.
+  - `UpdateModal.svelte`: панель версии (`info.name v{info.latest}`) + буллеты
+    нововведений + статусы (ошибка/manual/нет установщика); кнопки «Закрыть»/
+    «Обновить» поверх запечённых, X → dismissed.
+- Позиции крестиков уточнены измерением по пикселям (белый крест + тёмное кольцо,
+  Pillow), оверлеи widened до 7% ширины — надёжно перекрывают запечённый круг.
+- Проверка геометрии: браузерное превью с полупрозрачными рамками оверлеев поверх
+  ассетов (скриншот) — все зоны совпадают с дизайном.
+- Проверка: `npm run check` — 0 ошибок, 0 предупреждений.
+
+### 2026-12-31 11:25 — ACL окна + точный ник игрока (задачи 3 и 5 из «Новых задач»)
+
+**Ошибка ACL `window|set_fullscreen`:**
+- `src-tauri/capabilities/default.json`: добавлены `core:window:allow-set-fullscreen`
+  и `core:window:allow-set-size` — `applyWindowSettings()` (settings.svelte.ts) вызывает
+  `win.setFullscreen`/`win.setSize`, а `core:default` даёт только read-разрешения окна.
+- Проверка: `cargo check` exit 0 (единственное предупреждение — пресуществующее
+  `unused dependency serde_yaml`).
+
+**Точный ник вместо фолбэка «Игрок…»: **
+- **Причина**: JWT Ely.by не содержит полей ника → бэкенд сохранял `Игрок{ely_id[:8]}`
+  (`ely_auth.py:identity`), и `upsert_player` перезаписывал ник при КАЖДОМ economy-запросе.
+- Бэкенд `ely_auth.py`: `identity(token, nick_hint)` — если в JWT нет ника, берётся
+  `X-Player-Nick` (проверяется по NICK_RE, мусор не принимается); `resolve_identity`
+  передаёт заголовок. Фолбэк «Игрок…» остался только как крайний случай.
+- Лаунчер v2: заголовок `X-Player-Nick: session.username` (настоящий ник из профиля
+  Ely.by) добавлен в `core/economy.rs::call` и `core/ban.rs::check_access` — ник
+  обновляется при любом economy-запросе, уже сохранённый фолбэк исправится сам.
+- Проверка: бэкенд 107 тестов passed; `cargo check` exit 0; деплой на VDS
+  (scp ely_auth.py + `docker compose up -d --build`), `/api/launcher/health` → 200,
+  `nick_hint` в контейнере подтверждён.
+
+### 2026-12-31 11:03 — фикс промокода: серверная награда попадает в локальный баланс
+- **Баг (от пользователя)**: промокод создан в админ-панели и применён в лаунчере;
+  админка видит выдачу, а баланс лаунчера не изменился.
+- **Причина**: две несинхронизированные системы монет — бэкенд начисляет в серверный баланс
+  (`economy.coins`, `POST /economy/promo`), а UI (TopNav, CoinsModal) и вся purchase-логика
+  (магазин, кейсы, задания, щит серии) читают локальный `profile.coins`. При старте
+  `loadEconomy()` не вызывался: `economy.coins` = 0, дельта награды считалась неверно,
+  `profile.coins` не обновлялся никогда.
+- `src/lib/stores/economy.svelte.ts`: `redeemServerPromo` — гарантированная загрузка
+  экономики до активации (`if (!economy.loaded) await loadEconomy()`), расчёт `coinsDelta`
+  от актуального серверного баланса и зачисление награды в `profile.coins` (персистентность
+  автоматическая — `$effect` в `initProfileStore`); `ServerPromoResult.coinsDelta` добавлено.
+- `src/lib/components/pages/ProfilePage.svelte`: `submitPromo` — убран хрупкий захват
+  `coinsBefore` до вызова; окно успеха показывает `res.result.coinsDelta`.
+- `src/routes/+page.svelte`: в onMount добавлен `void loadEconomy()` — серверный баланс
+  готов до первой активации промокода.
+- Проверка: `npm run check` — 0 ошибок, 0 предупреждений.
+- Задачи из сообщения пользователя записаны в `rabota.md` (раздел «Новые задачи
+  после релиза 0.14»).
+
 ### 2026-12-31 06:22 — релиз v0.14.0
 - Версия поднята `0.13.0 → 0.14.0` в: `package.json`, `package-lock.json`,
   `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`,

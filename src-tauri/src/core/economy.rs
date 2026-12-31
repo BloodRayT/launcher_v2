@@ -46,7 +46,11 @@ pub(crate) async fn call(
         _ => return Err(unavailable("Неподдерживаемый метод.")),
     };
     match &session {
-        Some(session) => request = request.bearer_auth(&session.access_token),
+        // X-Player-Nick: настоящий ник из профиля Ely.by — бэкенд сохраняет его,
+        // когда в JWT Ely.by поля ника нет (иначе в БД оседает фолбэк «Игрок…»).
+        Some(session) => request = request
+            .bearer_auth(&session.access_token)
+            .header("X-Player-Nick", &session.username),
         None => request = request.header("X-Offline-Nick", ban::offline_nick_for(&config)),
     };
     if let Some(payload) = body {

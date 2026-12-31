@@ -111,60 +111,73 @@
     aria-modal="true"
     aria-labelledby="update-modal-title"
   >
-    <div class="relative w-full max-w-xl rounded-2xl border border-white/10 bg-coal-900 p-7 shadow-2xl">
+    <!-- Окно нарисовано ассетом пользователя (static/img/update-window.webp):
+         версия и нововведения живут на информационной панели, кнопки — поверх
+         запечённых. Пропорции контейнера = пропорциям картинки (3:4), координаты
+         оверлеев в процентах попадают точно в дизайн. -->
+    <div class="relative aspect-[3/4] h-[min(94vh,1080px)]" style="container-type: size">
+      <h1 id="update-modal-title" class="sr-only">Вышло обновление лаунчера!</h1>
+      <img src="/img/update-window.webp" alt="" class="absolute inset-0 h-full w-full object-contain" draggable="false" />
+
       <button
         type="button"
         onclick={() => (dismissed = true)}
-        class="absolute top-4 right-4 grid h-8 w-8 place-items-center rounded-full bg-coal-800 text-sand-300 transition hover:bg-coal-700 hover:text-sand-50"
+        class="absolute left-[83.9%] top-[23.1%] aspect-square w-[7%] rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-ember-300"
         aria-label="Закрыть окно"
-      >
-        <svg class="h-3.5 w-3.5" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-          <path d="M3 3l8 8M11 3l-8 8" stroke-linecap="round" />
-        </svg>
-      </button>
-      <img src="/img/phoenix.webp" alt="" class="mx-auto h-10 w-10 object-contain" draggable="false" />
-      <h1 id="update-modal-title" class="mt-2 text-center text-xl font-extrabold text-sand-50">
-        Вышло обновление лаунчера!
-      </h1>
-      <p class="mt-1 text-center text-xs text-sand-500">Доступна версия {info.latest} · у вас {info.current}</p>
-      <p class="mt-4 mb-1.5 text-xs font-semibold text-sand-300">Нововведения в версии {info.latest}:</p>
-      <div class="max-h-48 overflow-y-auto rounded-xl border border-white/10 bg-coal-800 p-4">
-        <ul class="space-y-1.5">
-          {#each notes as note}
-            <li class="flex gap-2 text-sm leading-relaxed text-sand-100">
-              <span class="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ember-400" aria-hidden="true"></span>
-              <span>{note}</span>
-            </li>
-          {/each}
-        </ul>
-      </div>
-      {#if error}
-        <p class="mt-2 text-xs font-semibold text-red-300">{error}</p>
-      {/if}
-      {#if phase === "manual"}
-        <p class="mt-2 text-xs text-sand-300" role="status">Установщик сохранён — откройте его, чтобы завершить установку.</p>
-      {:else if !asset}
-        <p class="mt-2 text-xs text-sand-500">
-          Не найден установщик для вашей платформы —
-          <button
-            type="button"
-            class="font-semibold text-ember-300 underline hover:text-ember-200"
-            onclick={() => void openExternal(info!.pageUrl)}
-          >
-            открыть страницу релиза
-          </button>
+      ></button>
+
+      <div class="absolute left-[11.5%] top-[51%] flex h-[23%] w-[77.5%] flex-col gap-[1.2cqw] rounded-2xl border border-white/10 bg-[#20130e]/95 p-[3%]">
+        <p class="text-[2cqw] font-bold text-sand-50">
+          Доступна новая версия: <span class="text-ember-300">{info.name} v{info.latest}</span>
         </p>
-      {/if}
-      <div class="mt-5 flex justify-center">
-        <button
-          type="button"
-          onclick={update}
-          disabled={phase === "busy" || !asset}
-          class="ember-glow rounded-xl bg-gradient-to-b from-ember-400 to-ember-500 px-10 py-2.5 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50"
-        >
-          {phase === "busy" ? "Обновляем…" : "Обновить"}
-        </button>
+        <div class="min-h-0 flex-1 overflow-y-auto pr-[1%]">
+          <ul class="space-y-[0.8cqw]">
+            {#each notes as note}
+              <li class="flex gap-[1.5cqw] text-[1.9cqw] leading-snug text-sand-100">
+                <span class="mt-[0.9cqw] h-[0.9cqw] w-[0.9cqw] shrink-0 rounded-full bg-ember-400" aria-hidden="true"></span>
+                <span>{note}</span>
+              </li>
+            {/each}
+          </ul>
+        </div>
+        <p class="text-[1.7cqw] text-sand-400">Пожалуйста, обновите лаунчер, чтобы продолжить игру.</p>
+        {#if error}
+          <p class="text-[1.7cqw] font-semibold text-red-300">{error}</p>
+        {/if}
+        {#if phase === "manual"}
+          <p class="text-[1.7cqw] text-sand-300" role="status">Установщик сохранён — откройте его, чтобы завершить установку.</p>
+        {/if}
+        {#if !asset}
+          <p class="text-[1.7cqw] text-sand-500">
+            Не найден установщик для вашей платформы —
+            <button
+              type="button"
+              class="font-semibold text-ember-300 underline hover:text-ember-200"
+              onclick={() => void openExternal(info!.pageUrl)}
+            >
+              открыть страницу релиза
+            </button>
+          </p>
+        {/if}
       </div>
+
+      <button
+        type="button"
+        onclick={() => (dismissed = true)}
+        class="absolute left-[19.8%] top-[75.6%] h-[6.4%] w-[29%] rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        aria-label="Закрыть"
+      ></button>
+      <button
+        type="button"
+        onclick={update}
+        disabled={phase === "busy" || !asset}
+        class="absolute left-[50.5%] top-[75.6%] h-[6.4%] w-[29.6%] rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+        aria-label="Обновить"
+      >
+        {#if phase === "busy" || !asset}
+          <span class="absolute inset-0 rounded-full bg-coal-950/50" aria-hidden="true"></span>
+        {/if}
+      </button>
     </div>
   </div>
 {/if}

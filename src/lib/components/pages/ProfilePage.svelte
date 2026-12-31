@@ -467,7 +467,6 @@
     promoBusy = true;
     const code = promoCode.trim().toUpperCase();
     try {
-      const coinsBefore = economy.coins;
       const res = await redeemServerPromo(code);
       if (!res.ok) {
         promoError = res.error;
@@ -482,7 +481,7 @@
         itemKey,
         itemTitle: cosmetic?.title ?? itemKey ?? "",
         itemImage: cosmetic?.imageUrl ?? null,
-        coinsDelta: Math.max(0, res.result.coins - coinsBefore),
+        coinsDelta: res.result.coinsDelta,
       };
       promoCode = "";
       bumpTask("promo");

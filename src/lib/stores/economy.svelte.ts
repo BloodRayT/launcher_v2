@@ -5,6 +5,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { journalInfo, journalWarn } from "./journal.svelte.ts";
+import { profile } from "./profile.svelte.ts";
 
 /** Предмет каталога косметики (сервер). */
 export interface ServerCosmetic {
@@ -165,23 +166,31 @@ export async function claimServerDaily(): Promise<ActionResult> {
   return null;
 }
 
-/** Результат активации промокода: выданный предмет (itemKey) и новый баланс. */
+/** Результат активации промокода: выданный предмет (itemKey), новый баланс и начислено монет. */
 export interface ServerPromoResult {
   itemKey: string | null;
   coins: number;
+  coinsDelta: number;
 }
 
 /** Активировать промокод на сервере (награда — монеты или предмет). */
 export async function redeemServerPromo(
   code: string,
 ): Promise<{ ok: true; result: ServerPromoResult } | { ok: false; error: string }> {
+  // Дельта считается от актуального серверного баланса: без загруженной экономики coinsBefore=0.
+  if (!economy.loaded) await loadEconomy();
+  const coinsBefore = economy.coins;
   const result = await invoke<RawResult & { item?: string }>("economy_redeem", { code });
   const error = applyError(result);
   if (error) return { ok: false, error };
-  economy.coins = result.coins ?? economy.coins;
-  journalInfo("economy", `Промокод ${code.toUpperCase()} активирован`);
+  const coinsAfter = result.coins ?? economy.coins;
+  const coinsDelta = Math.max(0, coinsAfter - coinsBefore);
+  economy.coins = coinsAfter;
+  // UI и покупки читают локальный profile.coins — серверная награда должна сюда же.
+  profile.coins += coinsDelta;
+  journalInfo("economy", `Промокод ${code.toUpperCase()} активирован: +${coinsDelta} монет`);
   void loadEconomy();
-  return { ok: true, result: { itemKey: result.item ?? null, coins: result.coins ?? economy.coins } };
+  return { ok: true, result: { itemKey: result.item ?? null, coins: coinsAfter, coinsDelta } };
 }
 
 /** Результат открытия кейса. */

@@ -159,7 +159,10 @@ pub async fn check_access(app: AppHandle) -> AccessStatus {
             "pc": pc_info(),
         }));
     match &session {
-        Some(session) => request = request.bearer_auth(&session.access_token),
+        // X-Player-Nick: настоящий ник из профиля Ely.by (см. core::economy::call).
+        Some(session) => request = request
+            .bearer_auth(&session.access_token)
+            .header("X-Player-Nick", &session.username),
         None => request = request.header("X-Offline-Nick", offline_nick_for(&config)),
     };
     let response = match request.send().await {
