@@ -158,8 +158,8 @@
           <LaunchControl />
         </section>
 
-        <!-- Колонка новостей: лёгкое затемнение поверх фона -->
-        <section class="flex min-h-0 flex-col bg-coal-950/45 px-5 py-4">
+        <!-- Колонка новостей: прямо на фоне лаунчера, без тёмной подложки -->
+        <section class="flex min-h-0 flex-col px-5 py-4">
           <div class="mb-3 flex items-center justify-between">
             <h2 class="text-lg font-bold text-sand-50">Новости</h2>
           </div>

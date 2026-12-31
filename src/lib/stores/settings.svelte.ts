@@ -65,7 +65,7 @@ export const DEFAULT_CONFIG: LauncherConfig = {
 
 const LS_KEY = "fenixcraft.launcher.config";
 /** Запасная версия для предпросмотра в браузере (в Tauri берём из Cargo.toml). */
-const FALLBACK_VERSION = "0.15.0";
+const FALLBACK_VERSION = "0.16.0";
 
 export const settings = $state({
   loaded: false,

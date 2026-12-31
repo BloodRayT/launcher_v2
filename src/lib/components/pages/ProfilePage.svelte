@@ -2,7 +2,7 @@
   // Раздел «Профиль»: оформление, кейсы за игру, магазин за FT coins и скин.
   // Скин/плащ: каталог с бэкенда (list_cosmetics), свой PNG, Ely.by (fetch_ely_skin).
   // Промокоды: серверная экономика (redeemServerPromo → POST /economy/promo).
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { invoke, isTauri } from "@tauri-apps/api/core";
   import {
     AVATARS,
@@ -55,6 +55,14 @@
   type ItemKind = "frame" | "avatar" | "background" | "gradient" | "badge";
   type ShopEntry = { kind: ItemKind; item: ShopItem; owned: boolean; active: boolean };
 
+  // Рулетка кейса: ширина/шаг карточек, длина ленты, позиция победителя, цвета редкостей.
+  const REEL_CARD_W = 120;
+  const REEL_GAP = 10;
+  const REEL_STEP = REEL_CARD_W + REEL_GAP;
+  const REEL_LEN = 44;
+  const REEL_WINNER = 38;
+  const REEL_COLORS = ["#cbd5e1", "#38bdf8", "#c084fc", "#fbbf24"];
+
   interface ElySkinResponse {
     nick: string;
     uuid: string;
@@ -67,6 +75,27 @@
   let notice = $state<{ kind: "ok" | "error"; text: string } | null>(null);
   let itemModal = $state<{ kind: ItemKind; item: ShopItem } | null>(null);
   let caseReward = $state<MysteryCaseReward | null>(null);
+
+  // --- Кейс: анимация прокрутки рулетки (стиль Texel) ---
+  interface CaseReelCard {
+    name: string;
+    kind: string;
+    style: string;
+    image?: string;
+    color: string;
+  }
+  interface CaseSpinState {
+    cards: CaseReelCard[];
+    winnerIndex: number;
+    offset: number;
+    duration: number;
+    phase: "spin" | "done";
+  }
+  let caseSpin = $state<CaseSpinState | null>(null);
+  let pendingCaseReward = $state<MysteryCaseReward | null>(null);
+  let spinToken = 0;
+  let spinTimers: number[] = [];
+  let reelBox = $state<HTMLDivElement | undefined>();
 
   // --- Промокоды (серверная экономика) ---
   interface PromoSuccess {
@@ -256,6 +285,21 @@
     notice = null;
   }
 
+  /** Клик по неокупленному предмету в «Оформлении»: переход в «Магазин» с карточкой покупки. */
+  function openShopFor(kind: ItemKind, item: ShopItem) {
+    selectTab("shop");
+    itemModal = { kind, item };
+  }
+
+  /** Подпись категории предмета для карточки покупки. */
+  function kindLabel(kind: ItemKind): string {
+    if (kind === "frame") return "Рамка аватара";
+    if (kind === "avatar") return "Аватарка";
+    if (kind === "background") return "Фон профиля";
+    if (kind === "gradient") return "Градиент ника";
+    return "Значок";
+  }
+
   function isEquipped(kind: ItemKind, id: string): boolean {
     if (kind === "frame") return profile.frameId === id;
     if (kind === "avatar") return profile.avatarId === id;
@@ -297,7 +341,7 @@
     notice = { kind: "ok", text: "Градиент ника снят" };
   }
 
-  // --- Кейсы: открытие ---
+  // --- Кейсы: открытие с прокруткой рулетки ---
   function openCaseClick(free: boolean) {
     notice = null;
     const res = openMysteryCase(free);
@@ -305,7 +349,109 @@
       notice = { kind: "error", text: res.error };
       return;
     }
-    caseReward = res.reward;
+    startCaseSpin(res.reward);
+  }
+
+  /** Смещение ленты, ставящее карточку победителя под центральный маркер. */
+  function reelTargetOffset(): number {
+    const boxW = reelBox?.clientWidth ?? 760;
+    return boxW / 2 - (REEL_WINNER * REEL_STEP + REEL_CARD_W / 2);
+  }
+
+  function clearSpinTimers() {
+    for (const t of spinTimers) window.clearTimeout(t);
+    spinTimers = [];
+  }
+
+  /** Собрать рулетку: декоративные карточки из каталога + победитель из награды. */
+  function buildCaseReel(reward: MysteryCaseReward): CaseSpinState {
+    const pool: Array<Omit<CaseReelCard, "color">> = [];
+    for (const it of FRAMES) pool.push({ name: it.name, kind: "frame", style: it.style, image: it.image });
+    for (const it of AVATARS) pool.push({ name: it.name, kind: "avatar", style: it.style, image: it.image });
+    for (const it of BACKGROUNDS) pool.push({ name: it.name, kind: "background", style: it.style, image: it.image });
+    for (const it of NICK_GRADIENTS) pool.push({ name: it.name, kind: "gradient", style: it.style });
+    let seed = (Date.now() % 2147483646) + 1;
+    const rnd = () => {
+      seed = (seed * 48271) % 2147483647;
+      return seed / 2147483647;
+    };
+    const cards: CaseReelCard[] = [];
+    for (let i = 0; i < REEL_LEN; i++) {
+      if (i === REEL_WINNER) {
+        cards.push(
+          reward.itemName
+            ? {
+                name: reward.itemName,
+                kind: reward.itemKind ?? "frame",
+                style: reward.itemStyle ?? "",
+                image: reward.itemImage,
+                color: reward.rarityColor,
+              }
+            : { name: `+${reward.coins}`, kind: "coins", style: "", color: reward.rarityColor },
+        );
+      } else {
+        const pick = pool[Math.floor(rnd() * pool.length)]!;
+        cards.push({ ...pick, color: REEL_COLORS[i % REEL_COLORS.length]! });
+      }
+    }
+    return { cards, winnerIndex: REEL_WINNER, offset: 0, duration: 0, phase: "spin" };
+  }
+
+  function startCaseSpin(reward: MysteryCaseReward) {
+    clearSpinTimers();
+    spinToken += 1;
+    const token = spinToken;
+    pendingCaseReward = reward;
+    caseSpin = buildCaseReel(reward);
+    // Два кадра: сначала offset=0 отрисован, затем старт перехода к победителю.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (token !== spinToken || !caseSpin) return;
+        caseSpin = { ...caseSpin, offset: reelTargetOffset(), duration: 5600 };
+        spinTimers.push(window.setTimeout(() => finishCaseSpin(token), 6300));
+      });
+    });
+  }
+
+  function finishCaseSpin(token: number) {
+    if (token !== spinToken || !caseSpin) return;
+    clearSpinTimers();
+    caseSpin = { ...caseSpin, phase: "done" };
+    // Пауза с подсветкой победителя, затем окно награды.
+    spinTimers.push(
+      window.setTimeout(() => {
+        if (token !== spinToken) return;
+        caseReward = pendingCaseReward;
+        pendingCaseReward = null;
+        caseSpin = null;
+      }, 1100),
+    );
+  }
+
+  /** Клик по рулетке — пропустить прокрутку. */
+  function skipCaseSpin() {
+    if (!caseSpin || caseSpin.phase === "done") return;
+    clearSpinTimers();
+    caseSpin = { ...caseSpin, offset: reelTargetOffset(), duration: 0 };
+    const token = spinToken;
+    spinTimers.push(window.setTimeout(() => finishCaseSpin(token), 500));
+  }
+
+  /** Инлайн-стиль карточки рулетки: градиент цвета редкости, подсветка победителя, затемнение остальных. */
+  function reelCardStyle(card: CaseReelCard, index: number): string {
+    const spin = caseSpin;
+    if (!spin) return "";
+    const won = spin.phase === "done" && index === spin.winnerIndex;
+    const dimmed = spin.phase === "done" && !won;
+    const parts = [
+      `background: linear-gradient(180deg, ${card.color}2e, #10131c 75%)`,
+      `border-color: ${won ? card.color : `${card.color}44`}`,
+      "border-bottom-width: 4px",
+      `border-bottom-color: ${card.color}`,
+    ];
+    if (won) parts.push(`box-shadow: 0 0 26px ${card.color}66`, "transform: scale(1.06)");
+    if (dimmed) parts.push("opacity: 0.3", "filter: grayscale(0.7)");
+    return parts.join("; ");
   }
 
   // --- Скин: каталог с бэкенда, свой файл, Ely.by ---
@@ -502,6 +648,10 @@
       itemModal = null;
       return;
     }
+    if (caseSpin) {
+      skipCaseSpin();
+      return;
+    }
     if (caseReward) caseReward = null;
   }
 
@@ -516,6 +666,8 @@
     }, 60_000);
     return () => window.clearInterval(timer);
   });
+
+  onDestroy(() => clearSpinTimers());
 
   const inputClass =
     "glass-input min-w-0 flex-1 rounded-xl px-4 py-2.5 text-sm text-sand-50 placeholder:text-sand-500/60";
@@ -651,12 +803,22 @@
               {#each frameItems as entry (entry.item.id)}
                 <button
                   type="button"
-                  onclick={() => tryEquip("frame", entry.item)}
-                  class="rounded-xl border p-2 text-center transition-colors {entry.active
+                  onclick={() => (entry.owned ? tryEquip("frame", entry.item) : openShopFor("frame", entry.item))}
+                  class="relative rounded-xl border p-2 text-center transition-colors {entry.active
                     ? 'border-ember-400/70 bg-ember-500/10'
-                    : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
-                  title={entry.owned ? `Надеть: ${entry.item.name}` : `Купить за ${entry.item.price} FT coins`}
+                    : entry.owned
+                      ? 'border-white/10 bg-coal-800/60 hover:border-white/20'
+                      : 'border-white/10 bg-coal-800/60 opacity-50 grayscale hover:opacity-80'}"
+                  title={entry.owned
+                    ? `Надеть: ${entry.item.name}`
+                    : `Купить за ${entry.item.price} FT coins — откроется в «Магазине»`}
                 >
+                  {#if !entry.owned}
+                    <span
+                      class="absolute right-1.5 top-1.5 z-10 grid h-5 w-5 place-items-center rounded-md bg-black/60 text-[10px]"
+                      aria-hidden="true">🔒</span
+                    >
+                  {/if}
                   <span class="flex justify-center">
                     <FramePreview frame={entry.item} avatarImage={avatar.image ?? null} {letter} size={52} />
                   </span>
@@ -679,20 +841,28 @@
               {#each avatarItems as entry (entry.item.id)}
                 <button
                   type="button"
-                  onclick={() => tryEquip("avatar", entry.item)}
-                  class="rounded-xl border p-2 text-center transition-colors {entry.active
+                  onclick={() => (entry.owned ? tryEquip("avatar", entry.item) : openShopFor("avatar", entry.item))}
+                  class="relative rounded-xl border p-2 text-center transition-colors {entry.active
                     ? 'border-ember-400/70 bg-ember-500/10'
-                    : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
-                  title={entry.owned ? `Надеть: ${entry.item.name}` : `Купить за ${entry.item.price} FT coins`}
+                    : entry.owned
+                      ? 'border-white/10 bg-coal-800/60 hover:border-white/20'
+                      : 'border-white/10 bg-coal-800/60 opacity-50 grayscale hover:opacity-80'}"
+                  title={entry.owned
+                    ? `Надеть: ${entry.item.name}`
+                    : `Купить за ${entry.item.price} FT coins — откроется в «Магазине»`}
                 >
+                  {#if !entry.owned}
+                    <span
+                      class="absolute right-1.5 top-1.5 z-10 grid h-5 w-5 place-items-center rounded-md bg-black/60 text-[10px]"
+                      aria-hidden="true">🔒</span
+                    >
+                  {/if}
                   <span class="mx-auto block h-12 w-12 p-0.5" style="background-image: {entry.item.style}">
                     {#if entry.item.image}
                       <img
                         src={entry.item.image}
                         alt="Аватарка «{entry.item.name}»"
-                        class="h-full w-full bg-coal-800 object-cover [image-rendering:pixelated] {entry.owned
-                          ? ''
-                          : 'opacity-60'}"
+                        class="h-full w-full bg-coal-800 object-cover [image-rendering:pixelated]"
                       />
                     {:else}
                       <span
@@ -720,12 +890,22 @@
               {#each backgroundItems as entry (entry.item.id)}
                 <button
                   type="button"
-                  onclick={() => tryEquip("background", entry.item)}
-                  class="rounded-xl border p-1.5 text-left transition-colors {entry.active
+                  onclick={() => (entry.owned ? tryEquip("background", entry.item) : openShopFor("background", entry.item))}
+                  class="relative rounded-xl border p-1.5 text-left transition-colors {entry.active
                     ? 'border-ember-400/70 bg-ember-500/10'
-                    : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
-                  title={entry.owned ? `Надеть: ${entry.item.name}` : `Купить за ${entry.item.price} FT coins`}
+                    : entry.owned
+                      ? 'border-white/10 bg-coal-800/60 hover:border-white/20'
+                      : 'border-white/10 bg-coal-800/60 opacity-50 grayscale hover:opacity-80'}"
+                  title={entry.owned
+                    ? `Надеть: ${entry.item.name}`
+                    : `Купить за ${entry.item.price} FT coins — откроется в «Магазине»`}
                 >
+                  {#if !entry.owned}
+                    <span
+                      class="absolute right-1.5 top-1.5 z-10 grid h-5 w-5 place-items-center rounded-md bg-black/60 text-[10px]"
+                      aria-hidden="true">🔒</span
+                    >
+                  {/if}
                   {#if entry.item.image}
                     <span
                       class="block h-12 w-full rounded-lg bg-cover bg-center"
@@ -765,12 +945,22 @@
               {#each gradientItems as entry (entry.item.id)}
                 <button
                   type="button"
-                  onclick={() => tryEquip("gradient", entry.item)}
-                  class="rounded-xl border px-2 py-2.5 text-center transition-colors {entry.active
+                  onclick={() => (entry.owned ? tryEquip("gradient", entry.item) : openShopFor("gradient", entry.item))}
+                  class="relative rounded-xl border px-2 py-2.5 text-center transition-colors {entry.active
                     ? 'border-ember-400/70 bg-ember-500/10'
-                    : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
-                  title={entry.owned ? `Надеть: ${entry.item.name}` : `Купить за ${entry.item.price} FT coins`}
+                    : entry.owned
+                      ? 'border-white/10 bg-coal-800/60 hover:border-white/20'
+                      : 'border-white/10 bg-coal-800/60 opacity-50 grayscale hover:opacity-80'}"
+                  title={entry.owned
+                    ? `Надеть: ${entry.item.name}`
+                    : `Купить за ${entry.item.price} FT coins — откроется в «Магазине»`}
                 >
+                  {#if !entry.owned}
+                    <span
+                      class="absolute right-1.5 top-1.5 z-10 grid h-5 w-5 place-items-center rounded-md bg-black/60 text-[10px]"
+                      aria-hidden="true">🔒</span
+                    >
+                  {/if}
                   <span
                     class="block truncate bg-clip-text text-sm font-extrabold text-transparent"
                     style="background-image: {entry.item.style}">{nick}</span
@@ -797,20 +987,30 @@
               {#each badgeItems as entry (entry.item.id)}
                 <button
                   type="button"
-                  onclick={() => tryEquip("badge", entry.item)}
-                  class="rounded-xl border p-2 text-center transition-colors {entry.active
+                  onclick={() => (entry.owned ? tryEquip("badge", entry.item) : openShopFor("badge", entry.item))}
+                  class="relative rounded-xl border p-2 text-center transition-colors {entry.active
                     ? 'border-ember-400/70 bg-ember-500/10'
-                    : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
-                  title={entry.owned ? (entry.active ? "Снять значок" : `Надеть: ${entry.item.name}`) : `Купить за ${entry.item.price} FT coins`}
+                    : entry.owned
+                      ? 'border-white/10 bg-coal-800/60 hover:border-white/20'
+                      : 'border-white/10 bg-coal-800/60 opacity-50 grayscale hover:opacity-80'}"
+                  title={entry.owned
+                    ? entry.active
+                      ? "Снять значок"
+                      : `Надеть: ${entry.item.name}`
+                    : `Купить за ${entry.item.price} FT coins — откроется в «Магазине»`}
                 >
+                  {#if !entry.owned}
+                    <span
+                      class="absolute right-1.5 top-1.5 z-10 grid h-5 w-5 place-items-center rounded-md bg-black/60 text-[10px]"
+                      aria-hidden="true">🔒</span
+                    >
+                  {/if}
                   <span class="mx-auto block h-10 w-10">
                     {#if entry.item.image}
                       <img
                         src={entry.item.image}
                         alt="Значок «{entry.item.name}»"
-                        class="h-full w-full object-contain [image-rendering:pixelated] {entry.owned
-                          ? ''
-                          : 'opacity-60'}"
+                        class="h-full w-full object-contain [image-rendering:pixelated]"
                       />
                     {:else}
                       <span
@@ -1281,102 +1481,186 @@
       role="dialog"
       aria-modal="true"
       aria-labelledby="shop-item-title"
-      class="glass w-full max-w-[430px] rounded-2xl p-6 text-center shadow-2xl"
+      class="glass w-full max-w-[560px] rounded-2xl p-5 shadow-2xl"
     >
-      <h2 id="shop-item-title" class="w-full text-left text-lg font-extrabold text-sand-50">{itemModal.item.name}</h2>
-
-      <div class="mt-4 grid min-h-[170px] place-items-center rounded-2xl bg-coal-900/50 p-4">
-        {#if itemModal.kind === "frame"}
-          <FramePreview frame={itemModal.item} avatarImage={avatar.image ?? null} {letter} size={144} />
-        {:else if itemModal.kind === "badge"}
-          {#if itemModal.item.image}
-            <img
-              src={itemModal.item.image}
-              alt="Значок «{itemModal.item.name}»"
-              class="h-32 w-32 object-contain [image-rendering:pixelated] {ownsItem("badge", itemModal.item.id)
-                ? ''
-                : 'opacity-60'}"
-            />
-          {:else}
-            <span
-              class="grid h-32 w-32 place-items-center bg-coal-800 text-4xl font-bold text-sand-200"
-              >{itemModal.item.name.charAt(0)}</span
-            >
-          {/if}
-        {:else if itemModal.kind === "avatar"}
-          <img
-            src={itemModal.item.image}
-            alt="Аватарка «{itemModal.item.name}»"
-            class="h-32 w-32 object-cover [image-rendering:pixelated]"
-          />
-        {:else if itemModal.kind === "background"}
-          {#if itemModal.item.image}
-            <div
-              class="h-32 w-full max-w-[300px] rounded-xl bg-cover bg-center"
-              style="background-image: url('{itemModal.item.image}')"
-            ></div>
-          {:else}
-            <div class="h-32 w-full max-w-[300px] rounded-xl" style="background-image: {itemModal.item.style}"></div>
-          {/if}
-        {:else}
-          <span
-            class="block max-w-full truncate bg-clip-text text-3xl font-extrabold text-transparent"
-            style="background-image: {itemModal.item.style}">{nick}</span
-          >
-        {/if}
-      </div>
-
-      <p class="mt-4 text-xs leading-relaxed text-sand-300">
-        Только за FT coins, из кейсов не выпадает. У вас {profile.coins} FT coins.
-      </p>
-
-      <div class="mt-4 flex items-center justify-center gap-2.5">
-        {#if isEquipped(itemModal.kind, itemModal.item.id)}
-          <button
-            type="button"
-            disabled
-            class="rounded-xl bg-coal-700 px-5 py-2.5 text-sm font-bold text-ember-300 opacity-80"
-          >
-            Надето
-          </button>
-        {:else if ownsItem(itemModal.kind, itemModal.item.id)}
-          <button
-            type="button"
-            onclick={() => {
-              if (itemModal) tryEquip(itemModal.kind, itemModal.item, true);
-            }}
-            class="rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105"
-          >
-            Надеть
-          </button>
-        {:else if profile.coins < itemModal.item.price}
-          <button
-            type="button"
-            disabled
-            class="cursor-not-allowed rounded-xl bg-amber-900/40 px-5 py-2.5 text-sm font-bold text-amber-200/70"
-          >
-            Не хватает {itemModal.item.price - profile.coins}
-          </button>
-        {:else}
-          <button
-            type="button"
-            onclick={() => {
-              if (itemModal) tryEquip(itemModal.kind, itemModal.item, true);
-            }}
-            class="flex items-center gap-2 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105"
-          >
-            Купить за {itemModal.item.price}
-          </button>
-        {/if}
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-[10px] font-bold tracking-[0.18em] text-ember-300 uppercase">{kindLabel(itemModal.kind)}</p>
+          <h2 id="shop-item-title" class="mt-0.5 truncate text-xl font-extrabold text-sand-50">{itemModal.item.name}</h2>
+        </div>
         <button
           type="button"
           onclick={() => (itemModal = null)}
-          class="rounded-xl bg-coal-800 px-5 py-2.5 text-sm font-bold text-sand-100 transition-colors hover:bg-coal-700"
+          class="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-coal-800 text-sm text-sand-300 transition-colors hover:bg-coal-700 hover:text-sand-50"
+          aria-label="Закрыть"
         >
-          Закрыть
+          ✕
         </button>
       </div>
+
+      <div class="mt-4 flex flex-col gap-4 sm:flex-row">
+        <!-- Превью предмета -->
+        <div class="grid h-44 w-full shrink-0 place-items-center rounded-xl bg-coal-900/60 p-3 sm:w-44">
+          {#if itemModal.kind === "frame"}
+            <FramePreview frame={itemModal.item} avatarImage={avatar.image ?? null} {letter} size={144} />
+          {:else if itemModal.kind === "badge"}
+            {#if itemModal.item.image}
+              <img
+                src={itemModal.item.image}
+                alt="Значок «{itemModal.item.name}»"
+                class="h-32 w-32 object-contain [image-rendering:pixelated]"
+              />
+            {:else}
+              <span
+                class="grid h-32 w-32 place-items-center bg-coal-800 text-4xl font-bold text-sand-200"
+                >{itemModal.item.name.charAt(0)}</span
+              >
+            {/if}
+          {:else if itemModal.kind === "avatar"}
+            <img
+              src={itemModal.item.image}
+              alt="Аватарка «{itemModal.item.name}»"
+              class="h-32 w-32 object-cover [image-rendering:pixelated]"
+            />
+          {:else if itemModal.kind === "background"}
+            {#if itemModal.item.image}
+              <div
+                class="h-32 w-full max-w-[300px] rounded-xl bg-cover bg-center"
+                style="background-image: url('{itemModal.item.image}')"
+              ></div>
+            {:else}
+              <div class="h-32 w-full max-w-[300px] rounded-xl" style="background-image: {itemModal.item.style}"></div>
+            {/if}
+          {:else}
+            <span
+              class="block max-w-full truncate bg-clip-text text-3xl font-extrabold text-transparent"
+              style="background-image: {itemModal.item.style}">{nick}</span
+            >
+          {/if}
+        </div>
+
+        <!-- Описание и покупка -->
+        <div class="flex min-w-0 flex-1 flex-col">
+          <p class="text-xs leading-relaxed text-sand-300">
+            Предмет оформления: продаётся только за FT coins и не выпадает из кейсов.
+          </p>
+          <p class="mt-2 text-xs text-sand-500">
+            Баланс: <span class="font-bold text-amber-300">{profile.coins} FT coins</span>
+          </p>
+
+          <div class="mt-auto pt-4">
+            {#if isEquipped(itemModal.kind, itemModal.item.id)}
+              <button type="button" disabled class="w-full rounded-xl bg-coal-700 px-5 py-2.5 text-sm font-bold text-ember-300 opacity-80">
+                Надето
+              </button>
+            {:else if ownsItem(itemModal.kind, itemModal.item.id)}
+              <button
+                type="button"
+                onclick={() => {
+                  if (itemModal) tryEquip(itemModal.kind, itemModal.item, true);
+                }}
+                class="w-full rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105"
+              >
+                Надеть
+              </button>
+            {:else if profile.coins < itemModal.item.price}
+              <button
+                type="button"
+                disabled
+                class="w-full cursor-not-allowed rounded-xl bg-amber-900/40 px-5 py-2.5 text-sm font-bold text-amber-200/70"
+              >
+                Не хватает {itemModal.item.price - profile.coins} FT coins
+              </button>
+            {:else}
+              <button
+                type="button"
+                onclick={() => {
+                  if (itemModal) tryEquip(itemModal.kind, itemModal.item, true);
+                }}
+                class="w-full rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105"
+              >
+                Купить и надеть за {itemModal.item.price} FT
+              </button>
+            {/if}
+          </div>
+        </div>
+      </div>
     </div>
+  </div>
+{/if}
+
+<!-- Рулетка кейса: прокрутка с замедлением, клик — пропустить -->
+{#if caseSpin}
+  <div
+    class="fixed inset-0 z-[75] flex flex-col items-center justify-center bg-black/70 p-6 backdrop-blur-sm"
+    role="presentation"
+    onclick={skipCaseSpin}
+  >
+    <p class="text-[11px] font-bold tracking-[0.22em] text-amber-300 uppercase">Открываем кейс…</p>
+
+    <div
+      bind:this={reelBox}
+      class="relative mt-5 w-full max-w-[760px] overflow-hidden rounded-2xl border border-white/10 bg-coal-900/85"
+      style="height: 196px;"
+    >
+      <!-- Затемнение по краям -->
+      <div
+        class="pointer-events-none absolute inset-y-0 left-0 z-10 w-28"
+        style="background: linear-gradient(90deg, rgba(10,12,18,0.95), transparent);"
+      ></div>
+      <div
+        class="pointer-events-none absolute inset-y-0 right-0 z-10 w-28"
+        style="background: linear-gradient(270deg, rgba(10,12,18,0.95), transparent);"
+      ></div>
+      <!-- Центральный маркер -->
+      <div class="pointer-events-none absolute inset-y-0 left-1/2 z-20 w-[3px] -translate-x-1/2 rounded bg-amber-300 shadow-[0_0_16px_#fbbf24]"></div>
+      <div class="pointer-events-none absolute top-1.5 left-1/2 z-20 -translate-x-1/2 text-xs text-amber-300" aria-hidden="true">▼</div>
+      <div class="pointer-events-none absolute bottom-1.5 left-1/2 z-20 -translate-x-1/2 text-xs text-amber-300" aria-hidden="true">▲</div>
+
+      <!-- Лента карточек -->
+      <div
+        class="flex h-full items-center will-change-transform"
+        style="gap: {REEL_GAP}px; transform: translateX({caseSpin.offset}px); transition: transform {caseSpin.duration}ms cubic-bezier(0.12, 0.75, 0.18, 1);"
+      >
+        {#each caseSpin.cards as card, i (i)}
+          <div
+            class="flex h-[152px] w-[120px] shrink-0 flex-col items-center justify-center gap-2 rounded-xl border p-2 text-center transition-all duration-300"
+            style={reelCardStyle(card, i)}
+          >
+            {#if card.kind === "frame"}
+              <span
+                class="grid h-14 w-14 place-items-center rounded-full border-2 border-white/25 text-sm font-extrabold text-white/90"
+                style="background-image: {card.style}">{letter}</span
+              >
+            {:else if card.kind === "background"}
+              {#if card.image}
+                <span class="h-14 w-full rounded-lg bg-cover bg-center" style="background-image: url('{card.image}')"></span>
+              {:else}
+                <span class="h-14 w-full rounded-lg" style="background-image: {card.style}"></span>
+              {/if}
+            {:else if card.kind === "gradient"}
+              <span
+                class="w-full truncate bg-clip-text text-lg font-extrabold text-transparent"
+                style="background-image: {card.style}">{nick}</span
+              >
+            {:else if card.kind === "coins"}
+              <span class="text-xl font-black text-amber-300">{card.name}</span>
+            {:else}
+              {#if card.image}
+                <img src={card.image} alt="" class="h-14 w-14 object-cover [image-rendering:pixelated]" draggable="false" />
+              {:else}
+                <span class="grid h-14 w-14 place-items-center bg-coal-800 text-lg font-bold text-sand-200"
+                  >{card.name.charAt(0)}</span
+                >
+              {/if}
+            {/if}
+            <span class="w-full truncate text-[10px] font-semibold text-sand-200">{card.name}</span>
+          </div>
+        {/each}
+      </div>
+    </div>
+
+    <p class="mt-4 text-[11px] text-sand-500">Клик — пропустить прокрутку</p>
   </div>
 {/if}
 
