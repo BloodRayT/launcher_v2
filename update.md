@@ -40,7 +40,11 @@
   показывает «вход не настроен в этой сборке» (`option_env!` → None).
 - Проверки перед тегом: `cargo check` exit 0 (единственное предупреждение —
   пресуществующее `unused dependency serde_yaml`), `npm run check` — 0/0.
-- Коммит `release: v0.14.0`, тег `v0.14.0` → CI собирает установщики Win/Linux/macOS.
+- Коммит `release: v0.14.0` (`fd3988c`), тег `v0.14.0` (лайтвейт, как у 0.13.0) →
+  CI собрал все 4 платформы (windows/ubuntu/macos x2) **успешно**; GitHub Release
+  опубликован (не draft) с 9 установщиками (exe/msi, AppImage/deb/rpm, dmg/tar.gz).
+- Бэкенд жив: `/api/launcher/health` → 200; `/news` → 200 `{"success":false,"posts":[]}`
+  (пустая лента: в админке нет новостей + не задан `VK_TOKEN` — это не ошибка).
 
 ### 2026-12-31 06:17 — MixAuth в v2: вход Microsoft (device code), CustomSkinLoader, --xuid/--userType (задача 8)
 - Новый модуль `src-tauri/src/auth/microsoft.rs`: полный порт device-code входа из v1
