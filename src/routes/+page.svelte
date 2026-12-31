@@ -31,9 +31,7 @@
   import { ban, checkBan } from "#lib/stores/ban.svelte.ts";
   import { launch } from "#lib/stores/launch.svelte.ts";
   import { journalInfo } from "#lib/stores/journal.svelte.ts";
-  import { openExternal, errorText } from "#lib/utils/platform.ts";
-
-  const VK_WALL_URL = "https://vk.ru/fenixcraft";
+  import { errorText } from "#lib/utils/platform.ts";
 
   interface NewsFeed {
     source: string;
@@ -151,12 +149,6 @@
         <section class="flex min-h-0 flex-col bg-coal-950/45 px-5 py-4">
           <div class="mb-3 flex items-center justify-between">
             <h2 class="text-lg font-bold text-sand-50">Новости</h2>
-            <button
-              class="rounded-lg border border-white/10 bg-coal-700 px-3 py-1.5 text-xs font-semibold text-sand-300 hover:text-sand-50"
-              onclick={() => openExternal(VK_WALL_URL)}
-            >
-              Все новости ({news.length})
-            </button>
           </div>
 
           {#if newsSource === "loading"}

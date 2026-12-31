@@ -518,14 +518,16 @@
       <div class="min-w-0">
         <div class="flex items-center gap-1.5">
           {#each equippedBadgeItems as badge (badge.id)}
-            {#if badge.image}
-              <img
-                src={badge.image}
-                alt={badge.name}
-                title={badge.name}
-                class="h-5 w-5 shrink-0 [image-rendering:pixelated]"
-              />
-            {/if}
+            <span class="flex shrink-0 items-center gap-1 rounded-md bg-coal-800/70 px-1.5 py-0.5">
+              {#if badge.image}
+                <img
+                  src={badge.image}
+                  alt=""
+                  class="h-4 w-4 shrink-0 [image-rendering:pixelated]"
+                />
+              {/if}
+              <span class="text-[10px] font-semibold text-sand-300">{badge.name}</span>
+            </span>
           {/each}
           <h1
             class="truncate text-2xl leading-tight font-extrabold {gradient
@@ -587,9 +589,12 @@
             </div>
             <div class="flex items-center gap-1.5">
               {#each equippedBadgeItems as badge (badge.id)}
-                {#if badge.image}
-                  <img src={badge.image} alt={badge.name} title={badge.name} class="h-5 w-5 shrink-0 [image-rendering:pixelated]" />
-                {/if}
+                <span class="flex shrink-0 items-center gap-1 rounded-md bg-coal-800/70 px-1.5 py-0.5">
+                  {#if badge.image}
+                    <img src={badge.image} alt="" class="h-4 w-4 shrink-0 [image-rendering:pixelated]" />
+                  {/if}
+                  <span class="text-[10px] font-semibold text-sand-300">{badge.name}</span>
+                </span>
               {/each}
               <div
                 class="truncate text-xl font-extrabold {gradient ? 'bg-clip-text text-transparent' : 'text-sand-50'}"
@@ -665,18 +670,18 @@
                     : 'border-white/10 bg-coal-800/60 hover:border-white/20'}"
                   title={entry.owned ? `Надеть: ${entry.item.name}` : `Купить за ${entry.item.price} FT coins`}
                 >
-                  <span class="mx-auto block h-12 w-12 rounded-full p-0.5" style="background-image: {entry.item.style}">
+                  <span class="mx-auto block h-12 w-12 p-0.5" style="background-image: {entry.item.style}">
                     {#if entry.item.image}
                       <img
                         src={entry.item.image}
                         alt="Аватарка «{entry.item.name}»"
-                        class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated] {entry.owned
+                        class="h-full w-full bg-coal-800 object-cover [image-rendering:pixelated] {entry.owned
                           ? ''
                           : 'opacity-60'}"
                       />
                     {:else}
                       <span
-                        class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-[11px] font-bold text-sand-200"
+                        class="grid h-full w-full place-items-center bg-coal-800 text-[11px] font-bold text-sand-200"
                         >{letter}</span
                       >
                     {/if}
@@ -794,7 +799,7 @@
                       />
                     {:else}
                       <span
-                        class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-[11px] font-bold text-sand-200"
+                        class="grid h-full w-full place-items-center bg-coal-800 text-[11px] font-bold text-sand-200"
                         >{entry.item.name.charAt(0)}</span
                       >
                     {/if}
@@ -975,7 +980,7 @@
                         />
                       {:else}
                         <span
-                          class="grid h-16 w-16 place-items-center rounded-full bg-coal-800 text-xl font-bold text-sand-200"
+                          class="grid h-16 w-16 place-items-center bg-coal-800 text-xl font-bold text-sand-200"
                           >{entry.item.name.charAt(0)}</span
                         >
                       {/if}
@@ -985,7 +990,7 @@
                       <img
                         src={entry.item.image}
                         alt="Аватарка «{entry.item.name}»"
-                        class="h-16 w-16 rounded-full object-cover [image-rendering:pixelated]"
+                        class="h-16 w-16 object-cover [image-rendering:pixelated]"
                       />
                     </div>
                   {:else if entry.kind === "background"}
@@ -1029,9 +1034,9 @@
         <!-- Мой скин -->
         <div class="glass flex flex-col rounded-2xl p-4">
           <h2 class="text-center text-sm font-bold text-sand-50">Мой скин</h2>
-          <div class="mt-3 grid min-h-[180px] flex-1 place-items-center rounded-2xl bg-gradient-to-b from-coal-700 to-coal-900 p-3">
+          <div class="mt-3 grid min-h-[140px] flex-1 place-items-center rounded-2xl bg-gradient-to-b from-coal-700 to-coal-900 p-3">
             {#if skinChosen}
-              <div class="relative flex h-40 w-full items-end justify-center">
+              <div class="relative flex h-32 w-full items-end justify-center">
                 {#if activeCloak}
                   {#if activeCloak.url}
                     <img
@@ -1054,7 +1059,7 @@
                     class="absolute top-3 right-2 h-28 w-9 rounded-b-lg border border-white/15 object-cover opacity-90 [image-rendering:pixelated]"
                   />
                 {/if}
-                <div class="relative z-10 h-36 w-[72px] drop-shadow-[0_10px_24px_rgba(0,0,0,0.55)]">
+                <div class="relative z-10 h-28 w-[56px] drop-shadow-[0_10px_24px_rgba(0,0,0,0.55)]">
                   <SkinPreview
                     variant={profile.skinId === "alex" ? "alex" : "steve"}
                     palette={myCatalogSkin?.palette}
@@ -1279,7 +1284,7 @@
             />
           {:else}
             <span
-              class="grid h-32 w-32 place-items-center rounded-full bg-coal-800 text-4xl font-bold text-sand-200"
+              class="grid h-32 w-32 place-items-center bg-coal-800 text-4xl font-bold text-sand-200"
               >{itemModal.item.name.charAt(0)}</span
             >
           {/if}
@@ -1287,7 +1292,7 @@
           <img
             src={itemModal.item.image}
             alt="Аватарка «{itemModal.item.name}»"
-            class="h-32 w-32 rounded-full object-cover [image-rendering:pixelated]"
+            class="h-32 w-32 object-cover [image-rendering:pixelated]"
           />
         {:else if itemModal.kind === "background"}
           {#if itemModal.item.image}
@@ -1384,15 +1389,15 @@
 
       <div class="mt-4 grid min-h-[170px] place-items-center rounded-2xl bg-coal-900/50 p-4">
         {#if caseReward.itemKind === "frame"}
-          <span class="block h-32 w-32 rounded-full p-2" style="background-image: {caseReward.itemStyle}">
+          <span class="block h-32 w-32 p-2" style="background-image: {caseReward.itemStyle}">
             {#if avatar.image}
               <img
                 src={avatar.image}
                 alt=""
-                class="h-full w-full rounded-full bg-coal-800 object-cover [image-rendering:pixelated]"
+                class="h-full w-full bg-coal-800 object-cover [image-rendering:pixelated]"
               />
             {:else}
-              <span class="grid h-full w-full place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-sand-100">
+              <span class="grid h-full w-full place-items-center bg-coal-800 text-3xl font-extrabold text-sand-100">
                 {letter}
               </span>
             {/if}
@@ -1402,10 +1407,10 @@
             <img
               src={caseReward.itemImage}
               alt="Аватарка «{caseReward.itemName}»"
-              class="h-32 w-32 rounded-full object-cover [image-rendering:pixelated]"
+              class="h-32 w-32 object-cover [image-rendering:pixelated]"
             />
           {:else}
-            <span class="grid h-32 w-32 place-items-center rounded-full bg-coal-800 text-3xl font-extrabold text-sand-100">
+            <span class="grid h-32 w-32 place-items-center bg-coal-800 text-3xl font-extrabold text-sand-100">
               {letter}
             </span>
           {/if}

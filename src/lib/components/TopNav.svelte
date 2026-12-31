@@ -246,10 +246,10 @@
       : ''}"
   >
     {#if avatar.image}
-      <img src={avatar.image} alt="" class="h-7 w-7 rounded-full [image-rendering:pixelated]" />
+      <img src={avatar.image} alt="" class="h-7 w-7 [image-rendering:pixelated]" />
     {:else}
       <span
-        class="grid h-7 w-7 place-items-center rounded-full bg-gradient-to-br from-ember-400 to-ember-600 text-xs font-bold text-white"
+        class="grid h-7 w-7 place-items-center bg-gradient-to-br from-ember-400 to-ember-600 text-xs font-bold text-white"
         >{avatarLetter}</span
       >
     {/if}
