@@ -83,6 +83,10 @@ jobs:
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Client ID публичного Azure-приложения Microsoft (device-code вход MixAuth).
+          # Не является секретом; пока secret не задан, вкладка «Microsoft» честно
+          # показывает «вход не настроен в этой сборке» (option_env! -> None).
+          FENIX_MS_CLIENT_ID: ${{ secrets.FENIX_MS_CLIENT_ID }}
         with:
           tagName: v__VERSION__
           releaseName: 'FenixCraft Launcher v__VERSION__'

@@ -28,6 +28,20 @@
 ---
 
 ## Журнал
+### 2026-12-31 06:22 — релиз v0.14.0
+- Версия поднята `0.13.0 → 0.14.0` в: `package.json`, `package-lock.json`,
+  `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`,
+  `src/lib/stores/settings.svelte.ts` (FALLBACK_VERSION).
+- `RELEASE_NOTES.md` переписан под 0.14.0: автообновление, тикеты обращений,
+  квадратное оформление и значки, ивенты с призами, друзья/кланы/чат, вход Microsoft;
+  промокоды убраны (уже вышли в 0.13.0 — не дублируем).
+- `release.yml`: добавлен env `FENIX_MS_CLIENT_ID` (Client ID Azure-приложения для
+  входа Microsoft). Пока secret не задан в репозитории, вкладка «Microsoft» честно
+  показывает «вход не настроен в этой сборке» (`option_env!` → None).
+- Проверки перед тегом: `cargo check` exit 0 (единственное предупреждение —
+  пресуществующее `unused dependency serde_yaml`), `npm run check` — 0/0.
+- Коммит `release: v0.14.0`, тег `v0.14.0` → CI собирает установщики Win/Linux/macOS.
+
 ### 2026-12-31 06:17 — MixAuth в v2: вход Microsoft (device code), CustomSkinLoader, --xuid/--userType (задача 8)
 - Новый модуль `src-tauri/src/auth/microsoft.rs`: полный порт device-code входа из v1
   (`core/src/microsoft.rs`) — request_device_code, poll_device_login (короткие сбои сети
