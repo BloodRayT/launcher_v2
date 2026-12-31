@@ -33,6 +33,8 @@ pub async fn ensure_java_for_launch(
 }
 
 /// Аккаунт для запуска игры из конфигурации: офлайн, лицензия Microsoft или сессия Ely.by.
+/// Пиратка и Ely.by идут с `--userType mojang` (как в v1): серверный MixAuth пускает
+/// офлайн-профиль по паролю `/register` / `/login`, а подтверждённый Ely.by — без пароля.
 async fn resolve_auth(app: &AppHandle, config: &crate::core::config::LauncherConfig) -> Result<AuthInfo, String> {
     let nick_override = config.game_nick.trim();
     if config.account_mode == "offline" {
@@ -44,31 +46,61 @@ async fn resolve_auth(app: &AppHandle, config: &crate::core::config::LauncherCon
         if nick.is_empty() {
             return Err("Не указан ник для офлайн-режима".into());
         }
+        if !crate::auth::offline::valid_nick(&nick) {
+            return Err("Ник: 3–16 символов — латиница, цифры и _".into());
+        }
         return Ok(AuthInfo {
             uuid: process::offline_uuid(&nick),
             username: nick,
-            access_token: "0".into(),
-            user_type: "legacy".into(),
+            access_token: crate::auth::offline::OFFLINE_ACCESS_TOKEN.into(),
+            user_type: crate::auth::offline::USER_TYPE.into(),
             xuid: "0".into(),
+            ely_agent: false,
         });
     }
     if config.account_mode == "microsoft" {
         return resolve_microsoft(app, config, nick_override).await;
     }
+    // Ely.by: токен обновляем перед запуском (как в v1). Без связи с Ely.by игра
+    // запускается под сохранённым ником без проверки аккаунта (без authlib-injector).
     let session = crate::auth::ely::get_ely_session(app.clone())
         .ok_or_else(|| "Сессия Ely.by не найдена — войдите в аккаунт".to_string())?;
-    let username = if nick_override.is_empty() {
+    let saved_username = if nick_override.is_empty() {
         session.username.clone()
     } else {
         nick_override.to_string()
     };
-    Ok(AuthInfo {
-        username,
-        uuid: session.uuid,
-        access_token: session.access_token,
-        user_type: "mojang".into(),
-        xuid: "0".into(),
-    })
+    match crate::auth::ely::ely_refresh(app.clone()).await {
+        Ok(fresh) => Ok(AuthInfo {
+            username: if nick_override.is_empty() {
+                fresh.username
+            } else {
+                nick_override.to_string()
+            },
+            uuid: fresh.uuid,
+            access_token: fresh.access_token,
+            user_type: "mojang".into(),
+            xuid: "0".into(),
+            ely_agent: true,
+        }),
+        Err(err) if err.kind == "network" => {
+            emit(
+                app,
+                LaunchStatus::Preparing,
+                78,
+                "Нет связи с Ely.by — запуск без проверки аккаунта.",
+            );
+            Ok(AuthInfo {
+                username: saved_username,
+                uuid: session.uuid,
+                access_token: crate::auth::offline::OFFLINE_ACCESS_TOKEN.into(),
+                user_type: "mojang".into(),
+                xuid: "0".into(),
+                ely_agent: false,
+            })
+        }
+        Err(err) => Err(err.message),
+    }
 }
 
 /// Лицензионная сессия Microsoft. Без сети игра запускается под тем же именем,
@@ -100,6 +132,7 @@ async fn resolve_microsoft(
             access_token: account.access_token,
             user_type: "msa".into(),
             xuid: account.xuid,
+            ely_agent: false,
         }),
         Err(err) if err.starts_with(crate::auth::microsoft::NET_ERROR) => {
             if config.ms_uuid.trim().is_empty() {
@@ -117,6 +150,7 @@ async fn resolve_microsoft(
                 access_token: "0".into(),
                 user_type: "mojang".into(),
                 xuid: "0".into(),
+                ely_agent: false,
             })
         }
         Err(err) => Err(err),
@@ -288,9 +322,37 @@ pub async fn launch_profile(
         Err(err) => return fail(err),
     };
 
-    // authlib-injector (скины в игре) — если настроен сервер скинов.
+    // authlib-injector: для подтверждённой сессии Ely.by — `-javaagent:…=ely.by`
+    // (как в v1: вход и скины идут через Ely.by, и серверный MixAuth пускает без
+    // пароля); иначе, если настроен сервер скинов, — он.
     let mut extra_jvm_args = Vec::new();
-    if !config.authlib_url.trim().is_empty() {
+    if auth.ely_agent {
+        emit(&app, LaunchStatus::Preparing, 80, "Подготовка authlib-injector для Ely.by…");
+        match crate::core::config::app_data_dir(&app) {
+            Ok(dir) => match crate::core::gameskins::ensure_jar(&dir, download.inner()).await {
+                Ok(jar) => extra_jvm_args.push(crate::core::gameskins::ely_javaagent_arg(&jar)),
+                Err(err) => {
+                    if is_cancelled_error(&err) {
+                        return fail("Запуск отменён".into());
+                    }
+                    emit(
+                        &app,
+                        LaunchStatus::Preparing,
+                        82,
+                        format!(
+                            "authlib-injector недоступен ({err}) — вход на сервер может потребовать пароль."
+                        ),
+                    );
+                }
+            },
+            Err(err) => emit(
+                &app,
+                LaunchStatus::Preparing,
+                82,
+                format!("Папка данных лаунчера недоступна ({err}) — authlib-injector не подключён."),
+            ),
+        }
+    } else if !config.authlib_url.trim().is_empty() {
         emit(&app, LaunchStatus::Preparing, 80, "Подготовка authlib-injector…");
         match crate::core::gameskins::jvm_args(&app, &config.authlib_url, download.inner()).await {
             Ok(args) => extra_jvm_args = args,
@@ -318,14 +380,14 @@ pub async fn launch_profile(
         Err(err) => return fail(err),
     };
 
-    // Iris: шейдеры официальных сборок включены по умолчанию (как в v1) —
-    // если конфига нет, создаём его с первым шейдерпаком.
-    if let Err(err) = ensure_iris_properties(&instance_dir) {
+    // Настройки игры по умолчанию и Iris (как в v1): русский язык, диктор выключен,
+    // все ресурспаки из папки сборки, шейдеры включены с первым шейдерпаком.
+    if let Err(err) = ensure_default_game_options(&instance_dir) {
         emit(
             &app,
             LaunchStatus::Preparing,
             78,
-            format!("iris.properties не записан ({err}) — шейдеры включите вручную."),
+            format!("Настройки игры по умолчанию не записаны ({err}) — шейдеры включите вручную."),
         );
     }
 
@@ -462,6 +524,54 @@ pub fn version_file_exists(game_dir: &Path, version_id: &str) -> bool {
         .is_file()
 }
 
+/// Настройки игры по умолчанию при первом запуске (порт v1 `ensure_default_game_options`):
+/// русский язык, выключенный диктор и все ресурспаки из папки сборки. Существующий
+/// `options.txt` не перезаписывается — только выключается диктор. Затем `iris.properties`.
+fn ensure_default_game_options(instance_dir: &Path) -> std::io::Result<()> {
+    let options = instance_dir.join("options.txt");
+    let contents = match std::fs::read_to_string(&options) {
+        Ok(existing) => with_narrator_off(&existing),
+        Err(_) => default_options_text(instance_dir),
+    };
+    std::fs::write(&options, contents)?;
+    ensure_iris_properties(instance_dir)
+}
+
+fn default_options_text(instance_dir: &Path) -> String {
+    let mut packs = vec!["\"vanilla\"".to_string(), "\"mod_resources\"".to_string()];
+    for entry in std::fs::read_dir(instance_dir.join("resourcepacks"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.ends_with(".zip") {
+            packs.push(format!("\"file/{name}\""));
+        }
+    }
+    format!(
+        "lang:ru_ru\nnarrator:0\nguiScale:0\nmaxFps:260\nenableVsync:false\nrenderDistance:12\nsimulationDistance:10\ngamma:0.5\ntutorialStep:none\njoinedFirstServer:true\nresourcePacks:[{}]\n",
+        packs.join(",")
+    )
+}
+
+fn with_narrator_off(existing: &str) -> String {
+    let mut lines: Vec<String> = existing
+        .lines()
+        .map(|line| {
+            if line.starts_with("narrator:") {
+                "narrator:0".to_string()
+            } else {
+                line.to_string()
+            }
+        })
+        .collect();
+    if !lines.iter().any(|line| line == "narrator:0") {
+        lines.push("narrator:0".to_string());
+    }
+    lines.join("\n") + "\n"
+}
+
 /// `config/iris.properties` с включёнными шейдерами и первым шейдерпаком.
 /// Существующий файл не перезаписываем — выбор игрока сохраняет Iris сама.
 /// Без мода Iris файл игнорируется, поэтому пишем его для любой сборки.
@@ -497,6 +607,30 @@ mod tests {
         assert_eq!(mc_version_from_profile("26.2-neoforge-iris").as_deref(), Some("26.2"));
         assert_eq!(mc_version_from_profile("latest-vanilla"), None);
         assert_eq!(mc_version_from_profile(""), None);
+    }
+
+    #[test]
+    fn default_options_are_created_and_existing_keep_settings() {
+        let dir = std::env::temp_dir().join(format!("fenix-options-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("resourcepacks")).unwrap();
+        std::fs::write(dir.join("resourcepacks").join("pack.zip"), "").unwrap();
+        ensure_default_game_options(&dir).unwrap();
+        let options = dir.join("options.txt");
+        let text = std::fs::read_to_string(&options).unwrap();
+        assert!(text.contains("lang:ru_ru"));
+        assert!(text.contains("narrator:0"));
+        assert!(text.contains("file/pack.zip"));
+        assert!(dir.join("config").join("iris.properties").is_file());
+        // Существующий options.txt не перезаписываем — только выключаем диктора.
+        std::fs::write(&options, "lang:en_us\nnarrator:1\nfov:0.5\n").unwrap();
+        ensure_default_game_options(&dir).unwrap();
+        let text = std::fs::read_to_string(&options).unwrap();
+        assert!(text.contains("lang:en_us"));
+        assert!(text.contains("narrator:0"));
+        assert!(!text.contains("narrator:1"));
+        assert!(text.ends_with('\n'));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

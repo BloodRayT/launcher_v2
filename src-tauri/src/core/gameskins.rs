@@ -70,6 +70,12 @@ pub async fn jvm_args(
     ])
 }
 
+/// JVM-аргумент для входа и скинов Ely.by (как в v1): `ely.by` — встроенный
+/// псевдоним authlib-injector, он сам подставляет адреса Ely.by и выключает Mojang.
+pub fn ely_javaagent_arg(jar: &Path) -> String {
+    format!("-javaagent:{}=ely.by", jar.display())
+}
+
 /// Проверка настройки скинов из UI (кнопка «Проверить сервер скинов»).
 #[tauri::command]
 pub async fn check_authlib_server(url: String) -> Result<String, String> {
@@ -89,5 +95,14 @@ mod tests {
     fn pinned_sha256_is_valid_hex() {
         assert!(crate::security::integrity::is_sha256_hex(SHA256));
         assert!(URL.ends_with(NAME));
+    }
+
+    #[test]
+    fn ely_javaagent_points_to_ely_by_jvm_alias() {
+        let jar = Path::new("data").join(NAME);
+        assert_eq!(
+            ely_javaagent_arg(&jar),
+            format!("-javaagent:{}=ely.by", jar.display())
+        );
     }
 }

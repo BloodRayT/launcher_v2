@@ -28,6 +28,37 @@
 ---
 
 ## Журнал
+### 2026-12-31 16:58 — Авторизация пиратка + Ely.by (MixAuth) как в v1; перенос клиентских наработок; релиз v0.18
+
+- **Пиратка** (`auth/offline.rs`): `--userType mojang` и токен-заглушка как в v1
+  (`OFFLINE_ACCESS_TOKEN`), ник проверяется (3–16, латиница/цифры/`_`). Серверный MixAuth
+  пускает офлайн-профиль по паролю `/register` / `/login`.
+- **Ely.by** (`launch/mod.rs`): перед запуском токен обновляется через `authserver.ely.by`
+  (`ely_refresh`, как в v1); при успехе к JVM добавляется `-javaagent:<authlib-injector>=ely.by`
+  (`core/gameskins.rs::ely_javaagent_arg`) — вход и скины идут через Ely.by, MixAuth пускает
+  без пароля. Без сети — запуск под сохранённым ником без проверки аккаунта (warning).
+  В `AuthInfo` добавлено поле `ely_agent`; агент `authlib_url` при этом не дублируется.
+- **Настройки игры по умолчанию** (`launch/mod.rs`): порт v1 `ensure_default_game_options` —
+  `options.txt` (ru_ru, narrator 0, все ресурспаки сборки) при первом запуске и отключение
+  диктора в существующем; затем `iris.properties` (как раньше). Новые тесты.
+- **Сохранение режима аккаунта** (`AccountModal.svelte`): v2 не писал `account_mode` в
+  `launcher.json` при входе пираткой/Ely.by (только Microsoft в Rust) — теперь после
+  входа/выхода вызывается `saveSettings()`, и `resolve_auth` видит выбранный аккаунт.
+- **Автовход на сервер**: в v2 уже был (`startLaunch` → `serverForBuild` →
+  `--quickPlayMultiplayer host:25565`), проверен по коду — не менялся.
+- **Перенос клиентских наработок v1 → v2** (`%APPDATA%\.fenixcraft` → `%APPDATA%\FenixCraft\minecraft`):
+  `options.txt`, `servers.dat`, 169 пользовательских конфигов (не управляемые манифестом),
+  ресурспаки `FenixCraft-RU-IE.zip` и `§1Better.3D.Blocks...zip`, `customadvancements`,
+  `defaultconfigs` (1.21.1); для 26.2 — `options.txt` и `servers.dat`. FancyMenu-конфиги
+  (41 файл 1.21.1, 111 файлов 26.2) и раньше совпадали с бэкендом — загрузчик/меню как в v1.
+  Моды не копировались (манифест enforce_mods; в v1 сверх манифеста только серверные/отключённые).
+- **Проверка**: `cargo test --lib` — 82 passed / 0 failed (+4 новых: offline, ely-javaagent,
+  опции по умолчанию); `npm run check` — 0/0, `npm run build` — успешно; authlib-injector 1.2.8
+  с `=ely.by` под Java 21 выводит `Authentication server: https://ely.by`.
+- **Релиз v0.18**: версия 0.17.0 → 0.18.0 (`package.json`, `package-lock.json`, `Cargo.toml`,
+  `Cargo.lock`, `tauri.conf.json`, `FALLBACK_VERSION`), `RELEASE_NOTES.md` обновлён,
+  тег `v0.18` (короткий, workflow берёт имя из тега).
+
 ### 2026-12-31 16:45 — Новости: карточка с картинкой сверху и отдельное окно новости по клику
 
 - `NewsCard.svelte` переписан: в ленте карточка всегда показывает картинку сверху (как образец),

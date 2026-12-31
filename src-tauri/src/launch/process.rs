@@ -52,10 +52,12 @@ pub struct AuthInfo {
     pub username: String,
     pub uuid: String,
     pub access_token: String,
-    /// "mojang" (Ely.by), "msa" (Microsoft) или "legacy" (offline).
+    /// "mojang" (Ely.by, офлайн как в v1) или "msa" (Microsoft).
     pub user_type: String,
     /// XUID аккаунта Microsoft; "0" для Ely.by и офлайна.
     pub xuid: String,
+    /// Сессия Ely.by подтверждена: к JVM подключается authlib-injector (`=ely.by`).
+    pub ely_agent: bool,
 }
 
 /// Всё, что нужно для запуска конкретной версии.
@@ -485,8 +487,9 @@ mod tests {
                 username: "Steve".into(),
                 uuid: "u".into(),
                 access_token: "t".into(),
-                user_type: "legacy".into(),
+                user_type: "mojang".into(),
                 xuid: "0".into(),
+                ely_agent: false,
             },
             memory_mb: 4096,
             jvm_args: String::new(),

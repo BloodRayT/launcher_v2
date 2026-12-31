@@ -13,7 +13,7 @@
   import { finishAuth, resetAuth, profile } from "#lib/stores/profile.svelte.ts";
   import { journalError, journalInfo } from "#lib/stores/journal.svelte.ts";
   import { recheckBan } from "#lib/stores/ban.svelte.ts";
-  import { DEFAULT_CONFIG, settings, type LauncherConfig } from "#lib/stores/settings.svelte.ts";
+  import { DEFAULT_CONFIG, saveSettings, settings, type LauncherConfig } from "#lib/stores/settings.svelte.ts";
   import { errorText, openExternal } from "#lib/utils/platform.ts";
 
   let { forced = false } = $props();
@@ -94,6 +94,8 @@
     finishAuth("offline", from);
     journalInfo("account", `Переключение на офлайн-профиль ${from}`);
     closeAccount();
+    // account_mode в launcher.json читает Rust при запуске игры — сохраняем сразу (как в v1).
+    void saveSettings();
   }
 
   /** «Выйти из аккаунта»: отозвать токен Ely.by, удалить сессию — снова показываем форму. */
@@ -105,6 +107,7 @@
       resetAuth();
       launch.accountMode = "offline";
       journalInfo("account", "Выход из аккаунта Ely.by выполнен");
+      void saveSettings();
     } catch (err) {
       error = errorText(err, "Не удалось выйти из аккаунта Ely.by");
       journalError("account", `Выход: ${errorText(err, "ошибка")}`);
@@ -134,6 +137,7 @@
     finishAuth("offline", value);
     journalInfo("account", `Вход выполнен: офлайн-профиль ${value}`);
     closeAccount();
+    void saveSettings();
     void recheckBan();
   }
 
@@ -164,6 +168,7 @@
       finishAuth("ely", session.username);
       journalInfo("account", `Вход через Ely.by выполнен: ${session.username}`);
       closeAccount();
+      void saveSettings();
       void recheckBan();
       // После входа через Ely.by — предложение Telegram-2FA (друзья открываются после привязки).
       if (!profile.telegramLinked) nav.telegramPromptOpen = true;

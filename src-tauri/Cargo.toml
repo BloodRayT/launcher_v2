@@ -1,6 +1,6 @@
 [package]
 name = "fenixcraft-launcher"
-version = "0.17.0"
+version = "0.18.0"
 description = "FenixCraft Launcher v2 — Rust-ядро лаунчера Minecraft"
 authors = ["BloodRayT"]
 edition = "2024"
