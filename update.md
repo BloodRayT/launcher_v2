@@ -28,6 +28,14 @@
 ---
 
 ## Журнал
+### 2026-12-31 15:53 — Релиз v0.17.0: фикс запуска сборок NeoForge 1.21.1/26.2
+
+- Версия поднята 0.16.0 → 0.17.0 в `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`,
+  `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json` и `FALLBACK_VERSION`
+  (`src/lib/stores/settings.svelte.ts`).
+- `RELEASE_NOTES.md`: верхний раздел — про фикс запуска официальных сборок.
+- Тег `v0.17.0` запушен — workflow `release.yml` собирает инсталляторы.
+
 ### 2026-12-31 15:40 — фикс запуска официальных сборок «Fenix 1.21.1» и «FenixCraft» 26.2 (конфликт модулей NeoForge)
 
 - **Первопричина**: при запуске сборок NeoForge/Forge v2 кладёт в classpath ванильный клиент
