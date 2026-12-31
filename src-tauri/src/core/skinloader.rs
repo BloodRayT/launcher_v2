@@ -16,6 +16,46 @@ const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Если будущая версия игры сломает один из патчей мода, игра запустится без скинов, а не вылетит.
 pub const IGNORE_PATCH_FAILURE_FLAG: &str = "-Dcustomskinloader.ignorePatchFailure=true";
+const VERSION_FILE: &str = "version.json";
+/// Маленький jar с одним `version.json` из ванильного клиента.
+///
+/// CustomSkinLoader узнаёт версию игры по `version.json` в системном classpath. Для NeoForge и Forge
+/// ванильный клиент на classpath не кладётся (иначе два модуля minecraft конфликтуют при старте),
+/// поэтому версию сохраняет этот маркер — как в v1.
+pub fn version_marker_jar(client_jar: &Path) -> Result<PathBuf, String> {
+    let stem = client_jar
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .ok_or_else(|| "У клиента игры нет имени".to_string())?;
+    let marker = client_jar.with_file_name(format!("{stem}-version.jar"));
+    // Маркер переиспользуем, если он не старше клиента.
+    let fresh = match (fs::metadata(&marker), fs::metadata(client_jar)) {
+        (Ok(marker_meta), Ok(client_meta)) => {
+            matches!((marker_meta.modified(), client_meta.modified()), (Ok(m), Ok(c)) if m >= c)
+        }
+        _ => false,
+    };
+    if fresh {
+        return Ok(marker);
+    }
+    let bad = |error: zip::result::ZipError| error.to_string();
+    let mut client = zip::ZipArchive::new(fs::File::open(client_jar).map_err(|e| e.to_string())?)
+        .map_err(bad)?;
+    let mut version = Vec::new();
+    std::io::Read::read_to_end(&mut client.by_name(VERSION_FILE).map_err(bad)?, &mut version)
+        .map_err(|e| e.to_string())?;
+    let mut jar = std::io::Cursor::new(Vec::new());
+    {
+        let mut writer = zip::ZipWriter::new(&mut jar);
+        writer
+            .start_file(VERSION_FILE, zip::write::SimpleFileOptions::default())
+            .map_err(bad)?;
+        std::io::Write::write_all(&mut writer, &version).map_err(|e| e.to_string())?;
+        writer.finish().map_err(bad)?;
+    }
+    fs::write(&marker, jar.get_ref()).map_err(|e| e.to_string())?;
+    Ok(marker)
+}
 
 /// Где мод ищет свой конфиг внутри папки сборки.
 pub fn config_path(instance_dir: &Path) -> PathBuf {
@@ -184,6 +224,31 @@ mod tests {
         )
         .unwrap();
         assert!(written.contains("http://backend.test/skins/player/{USERNAME}.png"));
+        fs::remove_dir_all(&dir).ok();
+    }
+    #[test]
+    fn marker_jar_carries_version_json() {
+        let dir = std::env::temp_dir().join(format!("fenix-marker-{}", std::process::id()));
+        fs::remove_dir_all(&dir).ok();
+        fs::create_dir_all(&dir).unwrap();
+        let client = dir.join("1.21.1.jar");
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut cursor);
+            writer
+                .start_file("version.json", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::Write::write_all(&mut writer, br#"{"id":"1.21.1"}"#).unwrap();
+            writer.finish().unwrap();
+        }
+        fs::write(&client, cursor.get_ref()).unwrap();
+        let marker = version_marker_jar(&client).unwrap();
+        assert_eq!(marker, dir.join("1.21.1-version.jar"));
+        let mut archive = zip::ZipArchive::new(fs::File::open(&marker).unwrap()).unwrap();
+        let mut content = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name("version.json").unwrap(), &mut content)
+            .unwrap();
+        assert_eq!(content, r#"{"id":"1.21.1"}"#);
         fs::remove_dir_all(&dir).ok();
     }
 }

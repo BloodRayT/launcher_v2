@@ -28,6 +28,35 @@
 ---
 
 ## Журнал
+### 2026-12-31 15:40 — фикс запуска официальных сборок «Fenix 1.21.1» и «FenixCraft» 26.2 (конфликт модулей NeoForge)
+
+- **Первопричина**: при запуске сборок NeoForge/Forge v2 кладёт в classpath ванильный клиент
+  `versions/1.21.1/1.21.1.jar`, а NeoForge (BootstrapLauncher/securejarhandler) поднимает свой
+  модуль `minecraft` в рантайме → `ResolutionException: Modules _1._21._1 and minecraft export
+  package net.minecraft.util.profiling.jfr.event to module mns` в `ModuleLayerHandler.buildLayer`
+  (падение на +4с после старта ModLauncher, до загрузки модов).
+- **Фикс (порт подхода v1 `plan_forge_family`)**: для neoforge/forge ванильный клиент исключается
+  из classpath, вместо него кладётся маленький marker-jar `<имя>-version.jar` с одним
+  `version.json` (по нему CustomSkinLoader определяет версию игры). Три файла:
+  `core/skinloader.rs` — `version_marker_jar` (переиспользуется, если не старше клиента) + тест;
+  `launch/process.rs` — поле `LaunchOptions.loader`, подмена клиента маркером в `classpath_entries`
+  + тест; `launch/mod.rs` — прокидывание `loader`.
+- **Проверка end-to-end настоящими функциями v2** (`resolve_version` → `classpath_entries` →
+  `build_args` → запуск java, одноразовый пример удалён после проверки):
+  - fenix-1.21.1 (neoforge-21.1.269, Java 21): classpath 91 запись — ванильного клиента нет,
+    маркер есть, 0 отсутствующих файлов; **ResolutionException ушёл**; ModernFix: «Game took
+    40.759 seconds to start» — игра дошла до главного меню (192 мода, Render thread, атласы,
+    шейдеры, FancyMenu, TidyBinds).
+  - fenix-26.2 (neoforge-26.2.0.95, Java 25): classpath 93 записи — ванильного клиента нет,
+    маркер есть; ResolutionException ушёл; дошло до главного меню (FancyMenu
+    RESOURCE_LOAD_FINISHED, 110 модов). Фоновые `HttpConnectTimeoutException` — только VersionChecker
+    (проверка обновлений модов в сеть), к запуску отношения не имеют.
+  - `cargo test --lib` — 78 passed, 2 ignored (включая новые `marker_jar_carries_version_json`,
+    `forge_family_classpath_replaces_client_with_marker`).
+- **Заметка**: фикс только в исходниках — для запуска через UI лаунчера нужно пересобрать приложение.
+  Пустой `resolved_version` в профилях восстановится сам при первом запуске (fallback `ensure_loader`
+  → последний не-beta NeoForge: 21.1.269 / 26.2.0.95).
+
 ### 2026-12-31 13:16 — UI по образцу Texel: оформление, окно покупки, рулетка кейсов, новости; релиз v0.16.0
 
 - **«Оформление»** (`ProfilePage.svelte`): неокупленные товары затемнены

@@ -377,6 +377,7 @@ pub async fn launch_profile(
         height: config.window_height,
         fullscreen: config.fullscreen,
         server,
+        loader,
     };
 
     emit(&app, LaunchStatus::Launching, 94, format!("Запуск {}…", profile.name));

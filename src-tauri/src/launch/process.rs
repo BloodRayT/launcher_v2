@@ -76,6 +76,8 @@ pub struct LaunchOptions {
     pub fullscreen: bool,
     /// Адрес быстрого входа на сервер (host или host:port); None — одиночная игра.
     pub server: Option<String>,
+    /// Загрузчик сборки ("vanilla", "fabric", "forge", "neoforge"): влияет на classpath.
+    pub loader: String,
 }
 
 /// UUID офлайн-игры по нику: MD5("OfflinePlayer:<nick>") с версией 3.
@@ -169,6 +171,15 @@ pub fn classpath_entries(opts: &LaunchOptions) -> Vec<String> {
         .join("versions")
         .join(&opts.root_id)
         .join(format!("{}.jar", opts.root_id));
+    // NeoForge и Forge используют свой пропатченный клиент: два клиента на classpath дают
+    // конфликт модулей при старте. Вместо ванильного клиента кладём маленький jar с
+    // version.json — по нему моды узнают версию игры (как в v1).
+    if opts.loader.eq_ignore_ascii_case("neoforge") || opts.loader.eq_ignore_ascii_case("forge") {
+        if let Ok(marker) = crate::core::skinloader::version_marker_jar(&client_jar) {
+            entries.push(marker.to_string_lossy().into_owned());
+        }
+        return entries;
+    }
     if client_jar.is_file() {
         entries.push(client_jar.to_string_lossy().into_owned());
     }
@@ -435,5 +446,67 @@ mod tests {
         assert!(!supports_quick_play("1.12.2"));
         assert!(!supports_quick_play(""));
         assert!(!supports_quick_play("latest"));
+    }
+    #[test]
+    fn forge_family_classpath_replaces_client_with_marker() {
+        let dir = std::env::temp_dir().join(format!("fenix-cp-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        let versions = dir.join("versions").join("1.21.1");
+        std::fs::create_dir_all(&versions).unwrap();
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut cursor);
+            writer
+                .start_file("version.json", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::Write::write_all(&mut writer, b"{}").unwrap();
+            writer.finish().unwrap();
+        }
+        std::fs::write(versions.join("1.21.1.jar"), cursor.get_ref()).unwrap();
+        let opts = LaunchOptions {
+            java_exe: dir.join("java.exe"),
+            game_dir: dir.clone(),
+            instance_dir: dir.join("instance"),
+            version_id: "neoforge-21.1.269".into(),
+            root_id: "1.21.1".into(),
+            resolved: ResolvedVersion {
+                id: "neoforge-21.1.269".into(),
+                root_id: "1.21.1".into(),
+                main_class: "cpw.mods.bootstraplauncher.BootstrapLauncher".into(),
+                libraries: vec![],
+                jvm_args: vec![],
+                game_args: vec![],
+                minecraft_arguments: None,
+                asset_index_id: "1.21.1".into(),
+                java_major: 21,
+                version_type: "release".into(),
+            },
+            auth: AuthInfo {
+                username: "Steve".into(),
+                uuid: "u".into(),
+                access_token: "t".into(),
+                user_type: "legacy".into(),
+                xuid: "0".into(),
+            },
+            memory_mb: 4096,
+            jvm_args: String::new(),
+            extra_jvm_args: vec![],
+            width: 800,
+            height: 600,
+            fullscreen: false,
+            server: None,
+            loader: "neoforge".into(),
+        };
+        let entries = classpath_entries(&opts);
+        assert_eq!(entries.len(), 1, "ванильного клиента в classpath быть не должно");
+        assert!(entries[0].ends_with("1.21.1-version.jar"));
+        let vanilla = LaunchOptions {
+            loader: "vanilla".into(),
+            ..opts
+        };
+        let entries = classpath_entries(&vanilla);
+        assert_eq!(entries.len(), 1);
+        assert!(entries[0].ends_with("1.21.1.jar"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
