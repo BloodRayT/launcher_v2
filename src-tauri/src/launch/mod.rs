@@ -318,6 +318,17 @@ pub async fn launch_profile(
         Err(err) => return fail(err),
     };
 
+    // Iris: шейдеры официальных сборок включены по умолчанию (как в v1) —
+    // если конфига нет, создаём его с первым шейдерпаком.
+    if let Err(err) = ensure_iris_properties(&instance_dir) {
+        emit(
+            &app,
+            LaunchStatus::Preparing,
+            78,
+            format!("iris.properties не записан ({err}) — шейдеры включите вручную."),
+        );
+    }
+
     // Скины и плащи в игре: CustomSkinLoader. Манифесты сборок моды не раздаёт,
     // поэтому мод ставит лаунчер сам; при неудаче игра запустится без скинов лаунчера.
     if let Err(err) = crate::core::skinloader::ensure_skin_mod(
@@ -450,6 +461,31 @@ pub fn version_file_exists(game_dir: &Path, version_id: &str) -> bool {
         .is_file()
 }
 
+/// `config/iris.properties` с включёнными шейдерами и первым шейдерпаком.
+/// Существующий файл не перезаписываем — выбор игрока сохраняет Iris сама.
+/// Без мода Iris файл игнорируется, поэтому пишем его для любой сборки.
+fn ensure_iris_properties(instance_dir: &Path) -> std::io::Result<()> {
+    let config_dir = instance_dir.join("config");
+    let iris = config_dir.join("iris.properties");
+    if iris.exists() {
+        return Ok(());
+    }
+    let shader = std::fs::read_dir(instance_dir.join("shaderpacks"))
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.file_name().to_string_lossy().to_string())
+                .find(|name| name.ends_with(".zip"))
+        })
+        .unwrap_or(None);
+    let contents = match shader {
+        Some(name) => format!("enableShaders=true\nshaderPack={name}\n"),
+        None => "enableShaders=true\n".to_string(),
+    };
+    std::fs::create_dir_all(&config_dir)?;
+    std::fs::write(iris, contents)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,5 +496,33 @@ mod tests {
         assert_eq!(mc_version_from_profile("26.2-neoforge-iris").as_deref(), Some("26.2"));
         assert_eq!(mc_version_from_profile("latest-vanilla"), None);
         assert_eq!(mc_version_from_profile(""), None);
+    }
+
+    #[test]
+    fn iris_properties_gets_first_shader_and_is_never_overwritten() {
+        let dir = std::env::temp_dir().join(format!("fenix-iris-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("shaderpacks")).unwrap();
+        std::fs::write(dir.join("shaderpacks").join("a.zip"), "").unwrap();
+        std::fs::write(dir.join("shaderpacks").join("b.txt"), "").unwrap();
+        ensure_iris_properties(&dir).unwrap();
+        let iris = dir.join("config").join("iris.properties");
+        let contents = std::fs::read_to_string(&iris).unwrap();
+        assert!(contents.contains("enableShaders=true"));
+        assert!(contents.contains("shaderPack=a.zip"));
+        // Существующий конфиг не трогаем.
+        std::fs::write(&iris, "enableShaders=false\n").unwrap();
+        ensure_iris_properties(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(&iris).unwrap(), "enableShaders=false\n");
+        // Без шейдерпаков — просто включение.
+        let dir2 = std::env::temp_dir().join(format!("fenix-iris-test2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir2);
+        ensure_iris_properties(&dir2).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir2.join("config").join("iris.properties")).unwrap(),
+            "enableShaders=true\n"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
     }
 }
