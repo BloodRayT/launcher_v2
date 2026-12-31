@@ -112,6 +112,8 @@
     title: string;
     text: string;
     updated: number;
+    /** Имя файла баннера (пусто — стандартная картинка в ленте). */
+    image: string;
   }
   interface Notice {
     id: number;
@@ -194,6 +196,8 @@
   let newsKind = $state("launcher");
   let newsTitle = $state("");
   let newsText = $state("");
+  /** Выбранный баннер для новой новости (загружается после публикации). */
+  let newsBannerFile = $state<File | null>(null);
   let noticeScope = $state("all");
   let noticeMessage = $state("");
   let noticeHours = $state("24");
@@ -436,9 +440,35 @@
 
   // --- Новости и объявления ---
 
+  /** Файл картинки → base64 → POST по адресу; true при успехе. */
+  async function postImageFile(url: string, file: File): Promise<boolean> {
+    if (file.size > 4_000_000) {
+      error = "Картинка больше 4 МБ — уменьшите файл.";
+      return false;
+    }
+    const result = await run(async () => {
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Не удалось прочитать файл."));
+        reader.readAsDataURL(file);
+      });
+      return panelRequest<unknown>("POST", url, { data });
+    });
+    return result !== null;
+  }
+
+  /** Баннер новости: файл → base64 → бэкенд. */
+  async function uploadNewsBanner(id: number, file: File): Promise<void> {
+    if (await postImageFile(`/admin/news/${id}/image`, file)) {
+      notice = "Баннер загружен.";
+      void loadTab();
+    }
+  }
+
   async function createNews(): Promise<void> {
     const result = await run(() =>
-      panelRequest<unknown>("POST", "/admin/news", {
+      panelRequest<{ id?: number }>("POST", "/admin/news", {
         id: null,
         kind: newsKind.trim() || "launcher",
         title: newsTitle.trim(),
@@ -446,9 +476,14 @@
       }),
     );
     if (result !== null) {
+      // Баннер прикрепляется к уже созданной новости (нужен её id).
+      if (result.id && newsBannerFile) {
+        await uploadNewsBanner(result.id, newsBannerFile);
+      }
       notice = "Новость опубликована.";
       newsTitle = "";
       newsText = "";
+      newsBannerFile = null;
       void loadTab();
     }
   }
@@ -536,20 +571,7 @@
 
   /** Загрузить картинку ивента (файл → base64 → бэкенд). */
   async function uploadEventImage(id: number, file: File): Promise<void> {
-    if (file.size > 4_000_000) {
-      error = "Картинка больше 4 МБ — уменьшите файл.";
-      return;
-    }
-    const result = await run(async () => {
-      const data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error("Не удалось прочитать файл."));
-        reader.readAsDataURL(file);
-      });
-      return panelRequest<unknown>("POST", `/admin/events/${id}/image`, { data });
-    });
-    if (result !== null) {
+    if (await postImageFile(`/admin/events/${id}/image`, file)) {
       notice = "Картинка загружена.";
       void loadTab();
     }
@@ -1023,15 +1045,41 @@
               </div>
               <textarea bind:value={newsText} rows="3" required maxlength="4000" placeholder="Текст новости"
                 class="rounded-lg border border-white/10 bg-coal-800 px-2.5 py-1.5 text-xs text-sand-50 outline-none focus:border-ember-500"></textarea>
+              <label class="cursor-pointer rounded-lg border border-dashed border-white/15 px-2.5 py-1.5 text-[11px] text-sand-300 hover:border-ember-500">
+                {newsBannerFile ? `Баннер: ${newsBannerFile.name}` : "Баннер-картинка (необязательно)"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  class="hidden"
+                  onchange={(event) => {
+                    newsBannerFile = (event.currentTarget as HTMLInputElement).files?.[0] ?? null;
+                  }}
+                />
+              </label>
             </form>
             <div class="mb-4 space-y-2">
               {#each news as n (n.id)}
                 <div class="rounded-xl border border-white/10 p-3">
                   <div class="flex items-center gap-2 text-xs">
                     <span class="rounded bg-ember-500/20 px-1.5 py-0.5 text-[10px] text-ember-300">{n.kind}</span>
+                    {#if n.image}
+                      <span class="rounded bg-coal-700 px-1.5 py-0.5 text-[10px] text-sand-300">баннер</span>
+                    {/if}
                     <b class="text-sand-50">{n.title}</b>
                     <span class="text-sand-500">{fmtTime(n.updated)}</span>
                     <div class="flex-1"></div>
+                    <label class="cursor-pointer rounded bg-coal-700 px-2 py-1 text-[10px] text-sand-200 hover:bg-coal-600">
+                      Баннер
+                      <input
+                        type="file"
+                        accept="image/*"
+                        class="hidden"
+                        onchange={(event) => {
+                          const file = (event.currentTarget as HTMLInputElement).files?.[0];
+                          if (file) void uploadNewsBanner(n.id, file);
+                        }}
+                      />
+                    </label>
                     <button
                       type="button"
                       onclick={() => void deleteNews(n.id)}
