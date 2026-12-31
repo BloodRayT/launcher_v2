@@ -23,7 +23,7 @@ use tokio::sync::Semaphore;
 use crate::core::config::load_config;
 use crate::core::instances;
 use crate::net::api;
-use crate::security::integrity::{is_safe_profile_id, is_sha256_hex, safe_join, sha256_hex};
+use crate::security::integrity::{is_safe_profile_id, is_sha256_hex, safe_join, sha256_file, sha256_hex};
 
 const SYNC_CONCURRENCY: usize = 6;
 const MAX_MANIFEST_BYTES: usize = 5 * 1024 * 1024;
@@ -137,7 +137,20 @@ fn is_player_owned(path: &str) -> bool {
     path.starts_with("config/") || path == "options.txt"
 }
 
-/// План закачки: что уже есть у игрока — пропускаем.
+/// Локальный файл уже соответствует манифесту (размер и SHA-256) — качать нечего.
+/// Проверка хеша на диске заметно дешевле повторной загрузки: при повторных
+/// запусках синхронизация не качает сборку заново, а докачивает только изменённое.
+fn local_matches(dest: &Path, file: &ManifestFile) -> bool {
+    let Ok(meta) = fs::metadata(dest) else {
+        return false;
+    };
+    if file.size > 0 && meta.len() != file.size {
+        return false;
+    }
+    sha256_file(dest).is_some_and(|hash| hash == file.sha256.to_lowercase())
+}
+
+/// План закачки: что уже есть у игрока и совпадает с манифестом — пропускаем.
 pub fn plan_downloads(
     manifest: &Manifest,
     root: &Path,
@@ -147,6 +160,9 @@ pub fn plan_downloads(
     for file in &manifest.files {
         let dest = safe_join(root, &file.path).ok_or_else(|| file.path.clone())?;
         if is_player_owned(&file.path) && dest.exists() {
+            continue;
+        }
+        if dest.exists() && local_matches(&dest, file) {
             continue;
         }
         let url = resolve_file_url(base, &file.url)?;
@@ -524,6 +540,42 @@ mod tests {
         let names: Vec<PathBuf> = items.into_iter().map(|(_, dest, _)| dest).collect();
         let expected: Vec<PathBuf> = managed.iter().map(|path| dir.join(path)).collect();
         assert_eq!(names, expected);
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn up_to_date_files_are_not_re_downloaded() {
+        let dir = test_dir("up-to-date");
+        let content = b"fenix".to_vec();
+        let good = |path: &str| ManifestFile {
+            path: path.to_string(),
+            sha256: sha256_hex(&content),
+            size: content.len() as u64,
+            url: "https://x/f".to_string(),
+        };
+        fs::create_dir_all(dir.join("mods")).unwrap();
+        fs::create_dir_all(dir.join("config/fancymenu")).unwrap();
+        fs::write(dir.join("mods/a.jar"), &content).unwrap();
+        fs::write(dir.join("mods/stale.jar"), b"stale").unwrap();
+        fs::write(dir.join("config/fancymenu/options.txt"), &content).unwrap();
+
+        let m = manifest(vec![
+            good("mods/a.jar"),
+            good("config/fancymenu/options.txt"),
+            // Файл есть, но содержимое другое — качается заново.
+            ManifestFile {
+                sha256: "b".repeat(64),
+                ..good("mods/stale.jar")
+            },
+            file("mods/missing.jar"),
+        ]);
+
+        let items = plan_downloads(&m, &dir, "https://b.test").unwrap();
+        let names: Vec<PathBuf> = items.into_iter().map(|(_, dest, _)| dest).collect();
+        assert_eq!(
+            names,
+            vec![dir.join("mods/stale.jar"), dir.join("mods/missing.jar")]
+        );
         fs::remove_dir_all(&dir).ok();
     }
 
