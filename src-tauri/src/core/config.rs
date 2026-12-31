@@ -22,10 +22,15 @@ pub struct LauncherConfig {
     pub java_path: String,
     /// Автоматически проверять обновления при запуске.
     pub auto_update: bool,
-    /// "ely" | "offline".
+    /// "ely" | "microsoft" | "offline".
     pub account_mode: String,
     pub offline_nick: String,
     pub ely_nick: String,
+    /// Ник и UUID аккаунта Microsoft (лицензия).
+    pub ms_username: String,
+    pub ms_uuid: String,
+    /// Refresh-токен Microsoft, запечатанный DPAPI (`dpapi:<base64>`).
+    pub ms_refresh_token: String,
     pub build_id: String,
     pub server_id: String,
     pub jvm_args: String,
@@ -55,6 +60,9 @@ impl Default for LauncherConfig {
             account_mode: "ely".into(),
             offline_nick: "Player".into(),
             ely_nick: "BloodRayT".into(),
+            ms_username: String::new(),
+            ms_uuid: String::new(),
+            ms_refresh_token: String::new(),
             build_id: "fenix-1.21.1".into(),
             server_id: "survival".into(),
             jvm_args: "-Xmx4G -XX:+UseG1GC".into(),
@@ -79,6 +87,7 @@ impl LauncherConfig {
         self.window_height = self.window_height.clamp(600, 4320);
         self.account_mode = match self.account_mode.trim() {
             "ely" => "ely".into(),
+            "microsoft" => "microsoft".into(),
             _ => "offline".into(),
         };
         if self.offline_nick.trim().is_empty() {
@@ -231,14 +240,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn unknown_account_mode_falls_back_to_offline() {
-        let mut config = LauncherConfig::default();
-        config.account_mode = "microsoft".into();
-        // normalized требует AppHandle, поэтому проверяем только правило явно.
-        let mode = match config.account_mode.trim() {
+    fn account_modes_are_normalized() {
+        // normalized требует AppHandle, поэтому проверяем правило явно.
+        let mode = |value: &str| match value.trim() {
             "ely" => "ely",
+            "microsoft" => "microsoft",
             _ => "offline",
         };
-        assert_eq!(mode, "offline");
+        assert_eq!(mode("ely"), "ely");
+        assert_eq!(mode("microsoft"), "microsoft");
+        assert_eq!(mode("bogus"), "offline");
     }
 }

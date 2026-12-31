@@ -42,7 +42,13 @@
   const isLeader = $derived(myClan?.isLeader ?? false);
   /** Мой ник (для исключения себя из кика/рангов в составе). */
   const myNick = $derived(
-    (launch.accountMode === "ely" ? launch.elyNick : launch.offlineNick).trim().toLowerCase(),
+    (launch.accountMode === "microsoft"
+      ? launch.msNick
+      : launch.accountMode === "ely"
+        ? launch.elyNick
+        : launch.offlineNick)
+      .trim()
+      .toLowerCase(),
   );
   /** Куратор или глава: может приглашать и кикать. */
   const canManage = $derived(isLeader || (myClan?.rank ?? 0) >= 1);

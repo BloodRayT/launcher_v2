@@ -13,9 +13,14 @@ export interface LauncherConfig {
   memoryMb: number;
   javaPath: string;
   autoUpdate: boolean;
-  accountMode: "ely" | "offline";
+  accountMode: "ely" | "microsoft" | "offline";
   offlineNick: string;
   elyNick: string;
+  /** Ник и UUID аккаунта Microsoft; заполняются только после входа. */
+  msUsername: string;
+  msUuid: string;
+  /** Refresh-токен Microsoft (запечатан DPAPI на стороне Rust; фронтенд только переносит). */
+  msRefreshToken: string;
   buildId: string;
   serverId: string;
   jvmArgs: string;
@@ -43,6 +48,9 @@ export const DEFAULT_CONFIG: LauncherConfig = {
   accountMode: "ely",
   offlineNick: "Player",
   elyNick: "BloodRayT",
+  msUsername: "",
+  msUuid: "",
+  msRefreshToken: "",
   buildId: "fenix-1.21.1",
   serverId: "survival",
   jvmArgs: "-Xmx4G -XX:+UseG1GC",
@@ -70,9 +78,15 @@ export const settings = $state({
 let initPromise: Promise<void> | null = null;
 
 function applyConfigToLaunch(cfg: LauncherConfig): void {
-  launch.accountMode = cfg.accountMode === "offline" ? "offline" : "ely";
+  launch.accountMode =
+    cfg.accountMode === "offline"
+      ? "offline"
+      : cfg.accountMode === "microsoft"
+        ? "microsoft"
+        : "ely";
   if (cfg.offlineNick.trim()) launch.offlineNick = cfg.offlineNick.trim();
   if (cfg.elyNick.trim()) launch.elyNick = cfg.elyNick.trim();
+  if (cfg.msUsername.trim()) launch.msNick = cfg.msUsername.trim();
   if (cfg.buildId.trim()) launch.buildId = cfg.buildId;
   if (cfg.serverId.trim()) launch.serverId = cfg.serverId;
   if (cfg.jvmArgs.trim()) launch.jvmArgs = cfg.jvmArgs;
@@ -85,6 +99,7 @@ function withLaunchState(cfg: LauncherConfig): LauncherConfig {
     accountMode: launch.accountMode,
     offlineNick: launch.offlineNick,
     elyNick: launch.elyNick,
+    msUsername: launch.msNick,
     buildId: launch.buildId,
     serverId: launch.serverId,
     jvmArgs: launch.jvmArgs,

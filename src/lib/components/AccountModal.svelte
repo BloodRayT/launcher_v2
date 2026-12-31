@@ -1,20 +1,30 @@
 <script lang="ts">
   // Окно аккаунта:
   //  — «Пиратка (без входа)»: вход по нику (офлайн-профиль);
-  //  — «Ely.by»: логин, пароль и код 2FA (Rust auth::ely возвращает ElySession).
+  //  — «Ely.by»: логин, пароль и код 2FA (Rust auth::ely возвращает ElySession);
+  //  — «Microsoft»: вход по коду устройства (лицензия; Rust auth::microsoft).
   // Prop `forced` — окно первого запуска: закрыть его можно только выбрав вход.
   // После успешного входа через Ely.by предлага привязать Telegram (друзья без него закрыты).
   import { invoke, isTauri } from "@tauri-apps/api/core";
+  import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+  import { onDestroy, onMount } from "svelte";
   import { closeOverlays, nav } from "#lib/stores/nav.svelte.ts";
   import { launch } from "#lib/stores/launch.svelte.ts";
   import { finishAuth, resetAuth, profile } from "#lib/stores/profile.svelte.ts";
   import { journalError, journalInfo } from "#lib/stores/journal.svelte.ts";
   import { recheckBan } from "#lib/stores/ban.svelte.ts";
-  import { errorText } from "#lib/utils/platform.ts";
+  import { DEFAULT_CONFIG, settings, type LauncherConfig } from "#lib/stores/settings.svelte.ts";
+  import { errorText, openExternal } from "#lib/utils/platform.ts";
 
   let { forced = false } = $props();
 
-  let tab = $state<"offline" | "ely">(launch.accountMode === "offline" ? "offline" : "ely");
+  let tab = $state<"offline" | "ely" | "microsoft">(
+    launch.accountMode === "offline"
+      ? "offline"
+      : launch.accountMode === "microsoft"
+        ? "microsoft"
+        : "ely",
+  );
   let nick = $state(launch.offlineNick);
   let login = $state("");
   let password = $state("");
@@ -23,12 +33,24 @@
   let needTotp = $state(false);
   let error = $state<string | null>(null);
   let busy = $state(false);
+  /** Состояние входа Microsoft: настроен ли вход, код устройства, ожидание. */
+  let msAvailable = $state(false);
+  let msDevice = $state<{ userCode: string; verificationUri: string } | null>(null);
+  let msBusy = $state(false);
+  let msError = $state<string | null>(null);
+  const msUnlisteners: UnlistenFn[] = [];
 
   const currentLabel = $derived(
-    launch.accountMode === "ely" ? `Ely.by · ${launch.elyNick}` : `офлайн · ${launch.offlineNick}`,
+    launch.accountMode === "microsoft"
+      ? `Microsoft · ${launch.msNick}`
+      : launch.accountMode === "ely"
+        ? `Ely.by · ${launch.elyNick}`
+        : `офлайн · ${launch.offlineNick}`,
   );
   /** Уже вошли через Ely.by: окно показывает сессию, а не форму логина. */
   const loggedIn = $derived(launch.accountMode === "ely" && !forced);
+  /** Уже вошли через Microsoft: окно показывает сессию, а не форму входа. */
+  const msLoggedIn = $derived(launch.accountMode === "microsoft" && !forced);
   const tabClass = (active: boolean) =>
     `rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${
       active
@@ -55,19 +77,22 @@
     }
   }
 
-  function switchTab(next: "offline" | "ely") {
+  function switchTab(next: "offline" | "ely" | "microsoft") {
+    if (tab === "microsoft" && next !== "microsoft") void cancelMsLogin();
     tab = next;
     error = null;
+    msError = null;
     needTotp = false;
   }
 
   /** «Сменить на пиратку»: офлайн-профиль с тем же ником. */
   function switchToPirate() {
     error = null;
+    const from = launch.accountMode === "microsoft" ? launch.msNick : launch.elyNick;
     launch.accountMode = "offline";
-    launch.offlineNick = launch.elyNick;
-    finishAuth("offline", launch.elyNick);
-    journalInfo("account", `Переключение на офлайн-профиль ${launch.elyNick}`);
+    launch.offlineNick = from;
+    finishAuth("offline", from);
+    journalInfo("account", `Переключение на офлайн-профиль ${from}`);
     closeAccount();
   }
 
@@ -151,6 +176,85 @@
       busy = false;
     }
   }
+
+  // --- Вход через Microsoft (device code) ---
+
+  onMount(() => {
+    if (!isTauri()) return;
+    void invoke<boolean>("ms_login_available")
+      .then((value) => (msAvailable = value))
+      .catch(() => (msAvailable = false));
+    void listen<LauncherConfig>("ms:login-done", (event) => onMsLoginDone(event.payload)).then(
+      (fn) => msUnlisteners.push(fn),
+    );
+    void listen<string>("ms:login-failed", (event) => {
+      msDevice = null;
+      msBusy = false;
+      msError = event.payload;
+    }).then((fn) => msUnlisteners.push(fn));
+  });
+
+  onDestroy(() => {
+    for (const fn of msUnlisteners.splice(0)) fn();
+  });
+
+  /** Вход завершён: Rust уже записал конфиг — обновляем сторы, чтобы сохранение настроек не затёрло сессию. */
+  function onMsLoginDone(cfg: LauncherConfig): void {
+    settings.config = { ...DEFAULT_CONFIG, ...cfg };
+    launch.accountMode = "microsoft";
+    launch.msNick = cfg.msUsername;
+    finishAuth("microsoft", cfg.msUsername);
+    msDevice = null;
+    msBusy = false;
+    journalInfo("account", `Вход через Microsoft выполнен: ${cfg.msUsername}`);
+    closeAccount();
+    void recheckBan();
+  }
+
+  /** Запросить код устройства и показать его игроку. */
+  async function startMsLogin(): Promise<void> {
+    msError = null;
+    msBusy = true;
+    try {
+      msDevice = await invoke<{ userCode: string; verificationUri: string }>("ms_login_start");
+    } catch (err) {
+      msError = errorText(err, "Не удалось запросить код входа");
+      journalError("account", `Microsoft: ${msError}`);
+    } finally {
+      msBusy = false;
+    }
+  }
+
+  /** Отменить ожидание подтверждения кода. */
+  async function cancelMsLogin(): Promise<void> {
+    msDevice = null;
+    msError = null;
+    if (!isTauri()) return;
+    try {
+      await invoke("ms_login_cancel");
+    } catch {
+      // отмена best-effort: Rust сам сбросит ожидание по generation
+    }
+  }
+
+  /** «Выйти»: Rust очищает сессию Microsoft и переходит в офлайн-режим. */
+  async function logoutMs(): Promise<void> {
+    msError = null;
+    msBusy = true;
+    try {
+      const cfg = await invoke<LauncherConfig>("ms_logout");
+      settings.config = { ...DEFAULT_CONFIG, ...cfg };
+      resetAuth();
+      launch.accountMode = "offline";
+      launch.msNick = "";
+      journalInfo("account", "Выход из аккаунта Microsoft выполнен");
+    } catch (err) {
+      msError = errorText(err, "Не удалось выйти из аккаунта Microsoft");
+      journalError("account", `Выход Microsoft: ${msError}`);
+    } finally {
+      msBusy = false;
+    }
+  }
 </script>
 
 <svelte:window onkeydown={onKeyDown} />
@@ -174,7 +278,7 @@
           {forced ? "Добро пожаловать в FenixCraft!" : "Аккаунт"}
         </h2>
         <p class="mt-0.5 text-xs text-sand-500">
-          {forced ? "Войдите через Ely.by или продолжите без входа" : `Сейчас: ${currentLabel}`}
+          {forced ? "Войдите через Ely.by или Microsoft — или продолжите без входа" : `Сейчас: ${currentLabel}`}
         </p>
       </div>
       {#if !forced}
@@ -198,6 +302,9 @@
       </button>
       <button type="button" role="tab" aria-selected={tab === "ely"} class={tabClass(tab === "ely")} onclick={() => switchTab("ely")}>
         Ely.by
+      </button>
+      <button type="button" role="tab" aria-selected={tab === "microsoft"} class={tabClass(tab === "microsoft")} onclick={() => switchTab("microsoft")}>
+        Microsoft
       </button>
     </div>
 
@@ -248,6 +355,118 @@
           </button>
         </div>
       </form>
+    {:else if tab === "microsoft"}
+      {#if msLoggedIn}
+        <div class="space-y-4">
+          <div class="rounded-xl border border-white/10 bg-coal-800 px-4 py-3">
+            <p class="text-xs text-sand-500">Текущий аккаунт</p>
+            <p class="mt-0.5 text-sm font-bold text-sand-50">Microsoft · {launch.msNick}</p>
+          </div>
+          {#if msError}
+            <p class="rounded-xl border border-offline/30 bg-offline/10 px-3 py-2 text-xs font-medium text-offline" role="alert">
+              {msError}
+            </p>
+          {/if}
+          <div class="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={msBusy}
+              onclick={() => void logoutMs()}
+              class="rounded-xl bg-coal-800 px-4 py-2.5 text-sm font-semibold text-sand-300 hover:bg-coal-700 hover:text-sand-50 disabled:cursor-progress disabled:opacity-70"
+            >
+              {msBusy ? "Выход…" : "Выйти из аккаунта"}
+            </button>
+            <button
+              type="button"
+              onclick={switchToPirate}
+              class="ember-glow rounded-xl bg-gradient-to-b from-ember-400 to-ember-500 px-5 py-2.5 text-sm font-bold text-white transition hover:brightness-110"
+            >
+              Сменить на пиратку
+            </button>
+          </div>
+        </div>
+      {:else if !msAvailable}
+        <div class="space-y-4">
+          <p class="text-xs leading-relaxed text-sand-500">
+            Вход через Microsoft не настроен в этой сборке: не задан Client ID приложения.
+            Войдите через Ely.by или играйте без входа — на сервере FenixCraft вход по нику работает.
+          </p>
+          {#if !forced}
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onclick={() => tryClose()}
+                class="rounded-xl bg-coal-800 px-4 py-2.5 text-sm font-semibold text-sand-300 hover:bg-coal-700 hover:text-sand-50"
+              >
+                Закрыть
+              </button>
+            </div>
+          {/if}
+        </div>
+      {:else if msDevice}
+        <div class="space-y-4">
+          <div class="rounded-xl border border-white/10 bg-coal-800 px-4 py-3 text-center">
+            <p class="text-xs text-sand-500">Введите этот код на странице {msDevice.verificationUri}</p>
+            <p class="mt-1 font-mono text-2xl font-bold tracking-[0.2em] text-sand-50">{msDevice.userCode}</p>
+          </div>
+          <p class="text-xs leading-relaxed text-sand-500">
+            Ждём подтверждения… После входа в аккаунт Microsoft в браузере вход завершится автоматически.
+          </p>
+          {#if msError}
+            <p class="rounded-xl border border-offline/30 bg-offline/10 px-3 py-2 text-xs font-medium text-offline" role="alert">
+              {msError}
+            </p>
+          {/if}
+          <div class="flex items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onclick={() => void openExternal(msDevice?.verificationUri ?? "https://www.microsoft.com/link")}
+              class="rounded-xl bg-coal-800 px-4 py-2.5 text-sm font-semibold text-sand-300 hover:bg-coal-700 hover:text-sand-50"
+            >
+              Открыть страницу
+            </button>
+            <button
+              type="button"
+              onclick={() => void cancelMsLogin()}
+              class="rounded-xl bg-coal-800 px-4 py-2.5 text-sm font-semibold text-sand-300 hover:bg-coal-700 hover:text-sand-50"
+            >
+              Отмена
+            </button>
+          </div>
+        </div>
+      {:else}
+        <div class="space-y-4">
+          <p class="text-xs leading-relaxed text-sand-500">
+            Вход по лицензии Minecraft: Java Edition через Microsoft.
+            Лаунчер выдаст код — введите его на странице Microsoft. Сессия хранится на этом ПК
+            и совместима с MixAuth на серверах FenixCraft.
+          </p>
+          {#if msError}
+            <p class="rounded-xl border border-offline/30 bg-offline/10 px-3 py-2 text-xs font-medium text-offline" role="alert">
+              {msError}
+            </p>
+          {/if}
+          <div class="flex items-center justify-end gap-2 pt-1">
+            {#if !forced}
+              <button
+                type="button"
+                onclick={() => tryClose()}
+                class="rounded-xl bg-coal-800 px-4 py-2.5 text-sm font-semibold text-sand-300 hover:bg-coal-700 hover:text-sand-50"
+              >
+                Отмена
+              </button>
+            {/if}
+            <button
+              type="button"
+              disabled={msBusy}
+              onclick={() => void startMsLogin()}
+              class="ember-glow rounded-xl bg-gradient-to-b from-ember-400 to-ember-500 px-5 py-2.5 text-sm font-bold text-white transition hover:brightness-110 disabled:cursor-progress disabled:opacity-70"
+            >
+              {msBusy ? "Запрашиваем код…" : "Получить код"}
+            </button>
+          </div>
+        </div>
+      {/if}
     {:else if loggedIn}
       <div class="space-y-4">
         <div class="rounded-xl border border-white/10 bg-coal-800 px-4 py-3">

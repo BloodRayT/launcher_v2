@@ -177,6 +177,14 @@ fn remove_foreign_mods(root: &Path, manifest: &Manifest) -> u32 {
         if !is_jar {
             continue;
         }
+        // CustomSkinLoader ставит сам лаунчер: в манифесте его нет, но он нужен для скинов.
+        if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.to_lowercase().starts_with("customskinloader"))
+        {
+            continue;
+        }
         let foreign = crate::security::integrity::sha256_file(&path)
             .is_some_and(|hash| !allowed.contains(&hash.to_lowercase()));
         if foreign && fs::remove_file(&path).is_ok() {

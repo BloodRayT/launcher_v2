@@ -18,7 +18,7 @@ export type LaunchStatus =
   | "running"
   | "error";
 
-export type AccountMode = "ely" | "offline";
+export type AccountMode = "ely" | "microsoft" | "offline";
 
 /** Payload события `launch-progress` (см. src-tauri/src/launch/progress.rs). */
 export interface LaunchProgressPayload {
@@ -105,6 +105,8 @@ export const launch = $state({
   accountMode: "ely" as AccountMode,
   elyNick: "BloodRayT",
   offlineNick: "Player",
+  /** Ник аккаунта Microsoft (заполняется после входа, редактированию не подлежит). */
+  msNick: "",
 });
 
 export function currentBuild(): LaunchBuild {
@@ -142,6 +144,9 @@ export function isLaunchBusy(): boolean {
 
 /** Идентификатор аккаунта, который уходит в launch_profile(accountId). */
 export function activeAccountId(): string {
+  if (launch.accountMode === "microsoft") {
+    return `microsoft:${launch.msNick.trim().toLowerCase()}`;
+  }
   return launch.accountMode === "ely"
     ? `ely:${launch.elyNick.trim().toLowerCase()}`
     : `offline:${launch.offlineNick.trim()}`;

@@ -25,7 +25,13 @@
   let socialOpen = $state(false);
   let socialEl: HTMLDivElement | undefined = $state();
 
-  const nick = $derived(launch.accountMode === "ely" ? launch.elyNick : launch.offlineNick);
+  const nick = $derived(
+    launch.accountMode === "microsoft"
+      ? launch.msNick
+      : launch.accountMode === "ely"
+        ? launch.elyNick
+        : launch.offlineNick,
+  );
   const avatarLetter = $derived((nick.trim()[0] ?? "F").toUpperCase());
   /** Тег моего клана — префикс рядом с ником. */
   const clanTag = $derived(social.myClan?.tag ?? "");

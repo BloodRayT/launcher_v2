@@ -91,7 +91,13 @@
   let elyNick = $state("");
   let fileInput: HTMLInputElement | undefined = $state();
 
-  const nick = $derived(launch.accountMode === "ely" ? launch.elyNick : launch.offlineNick);
+  const nick = $derived(
+    launch.accountMode === "microsoft"
+      ? launch.msNick
+      : launch.accountMode === "ely"
+        ? launch.elyNick
+        : launch.offlineNick,
+  );
   const letter = $derived((nick.trim()[0] ?? "F").toUpperCase());
   const frame = $derived(FRAMES.find((f) => f.id === profile.frameId) ?? FRAMES[0]);
   const avatar = $derived(AVATARS.find((a) => a.id === profile.avatarId) ?? AVATARS[0]);
@@ -99,7 +105,13 @@
   const gradient = $derived(
     profile.gradientId ? (NICK_GRADIENTS.find((g) => g.id === profile.gradientId) ?? null) : null,
   );
-  const accountLabel = $derived(launch.accountMode === "ely" ? "Аккаунт Ely.by" : "Офлайн-профиль");
+  const accountLabel = $derived(
+    launch.accountMode === "microsoft"
+      ? "Аккаунт Microsoft"
+      : launch.accountMode === "ely"
+        ? "Аккаунт Ely.by"
+        : "Офлайн-профиль",
+  );
 
   const tabs: Array<{ id: ProfileTab; label: string }> = [
     { id: "design", label: "Оформление" },

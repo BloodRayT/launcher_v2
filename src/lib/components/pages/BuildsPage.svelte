@@ -254,7 +254,13 @@
 
   const selected = $derived(communityList.find((b) => b.id === selectedId) ?? null);
   const selectedReviews = $derived(reviews.filter((r) => r.buildId === selectedId));
-  const currentAuthor = $derived(launch.accountMode === "ely" ? launch.elyNick : launch.offlineNick);
+  const currentAuthor = $derived(
+    launch.accountMode === "microsoft"
+      ? launch.msNick
+      : launch.accountMode === "ely"
+        ? launch.elyNick
+        : launch.offlineNick,
+  );
 
   const totalPages = $derived(
     Math.max(1, Math.ceil(Math.min(modrinthTotal, MODRINTH_MAX_ITEMS) / MODRINTH_PAGE_SIZE)),

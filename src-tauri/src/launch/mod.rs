@@ -32,8 +32,8 @@ pub async fn ensure_java_for_launch(
     crate::java::manager::ensure_java_inner(app, mc, config, download, rep, &game_dir).await
 }
 
-/// Аккаунт для запуска игры из конфигурации и сессии Ely.by.
-fn resolve_auth(app: &AppHandle, config: &crate::core::config::LauncherConfig) -> Result<AuthInfo, String> {
+/// Аккаунт для запуска игры из конфигурации: офлайн, лицензия Microsoft или сессия Ely.by.
+async fn resolve_auth(app: &AppHandle, config: &crate::core::config::LauncherConfig) -> Result<AuthInfo, String> {
     let nick_override = config.game_nick.trim();
     if config.account_mode == "offline" {
         let nick = if !nick_override.is_empty() {
@@ -49,7 +49,11 @@ fn resolve_auth(app: &AppHandle, config: &crate::core::config::LauncherConfig) -
             username: nick,
             access_token: "0".into(),
             user_type: "legacy".into(),
+            xuid: "0".into(),
         });
+    }
+    if config.account_mode == "microsoft" {
+        return resolve_microsoft(app, config, nick_override).await;
     }
     let session = crate::auth::ely::get_ely_session(app.clone())
         .ok_or_else(|| "Сессия Ely.by не найдена — войдите в аккаунт".to_string())?;
@@ -63,7 +67,60 @@ fn resolve_auth(app: &AppHandle, config: &crate::core::config::LauncherConfig) -
         uuid: session.uuid,
         access_token: session.access_token,
         user_type: "mojang".into(),
+        xuid: "0".into(),
     })
+}
+
+/// Лицензионная сессия Microsoft. Без сети игра запускается под тем же именем,
+/// но серверы с проверкой лицензии такого игрока не пустят.
+async fn resolve_microsoft(
+    app: &AppHandle,
+    config: &crate::core::config::LauncherConfig,
+    nick_override: &str,
+) -> Result<AuthInfo, String> {
+    let saved_nick = config.ms_username.trim();
+    if nick_override.is_empty() && saved_nick.is_empty() {
+        return Err("Не указан ник аккаунта Microsoft — войдите заново".into());
+    }
+    let display_nick = || {
+        if nick_override.is_empty() {
+            saved_nick.to_string()
+        } else {
+            nick_override.to_string()
+        }
+    };
+    match crate::auth::microsoft::login_session(app, config).await {
+        Ok(account) => Ok(AuthInfo {
+            username: if nick_override.is_empty() {
+                account.username
+            } else {
+                nick_override.to_string()
+            },
+            uuid: account.uuid,
+            access_token: account.access_token,
+            user_type: "msa".into(),
+            xuid: account.xuid,
+        }),
+        Err(err) if err.starts_with(crate::auth::microsoft::NET_ERROR) => {
+            if config.ms_uuid.trim().is_empty() {
+                return Err(err);
+            }
+            emit(
+                app,
+                LaunchStatus::Preparing,
+                78,
+                "Нет связи с Microsoft — запуск без проверки лицензии.",
+            );
+            Ok(AuthInfo {
+                username: display_nick(),
+                uuid: config.ms_uuid.clone(),
+                access_token: "0".into(),
+                user_type: "mojang".into(),
+                xuid: "0".into(),
+            })
+        }
+        Err(err) => Err(err),
+    }
 }
 
 /// Запуск выбранного профиля сборки.
@@ -224,7 +281,7 @@ pub async fn launch_profile(
         }
     }
 
-    let auth = match resolve_auth(&app, &config) {
+    let auth = match resolve_auth(&app, &config).await {
         Ok(auth) => auth,
         Err(err) => return fail(err),
     };
@@ -248,6 +305,8 @@ pub async fn launch_profile(
             }
         }
     }
+    // Патчи CustomSkinLoader не должны ронять запуск на новых версиях игры.
+    extra_jvm_args.push(crate::core::skinloader::IGNORE_PATCH_FAILURE_FLAG.to_string());
     if download.is_cancelled() {
         return fail("Запуск отменён".into());
     }
@@ -256,6 +315,35 @@ pub async fn launch_profile(
         Ok(dir) => dir,
         Err(err) => return fail(err),
     };
+
+    // Скины и плащи в игре: CustomSkinLoader. Манифесты сборок моды не раздаёт,
+    // поэтому мод ставит лаунчер сам; при неудаче игра запустится без скинов лаунчера.
+    if let Err(err) = crate::core::skinloader::ensure_skin_mod(
+        &instance_dir.join("mods"),
+        &mc,
+        &loader,
+        download.inner(),
+    )
+    .await
+    {
+        emit(
+            &app,
+            LaunchStatus::Preparing,
+            76,
+            format!("CustomSkinLoader не установлен ({err}) — в игре будут обычные скины."),
+        );
+    }
+    if let Err(err) =
+        crate::core::skinloader::write_loader_config(&instance_dir, &crate::net::api::backend_base())
+    {
+        emit(
+            &app,
+            LaunchStatus::Preparing,
+            76,
+            format!("Конфиг скинов не записан: {err}"),
+        );
+    }
+
     let memory_mb = if profile.memory_mb > 0 {
         profile.memory_mb
     } else {

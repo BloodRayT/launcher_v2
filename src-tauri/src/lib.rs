@@ -75,6 +75,11 @@ pub fn run() {
             auth::ely::get_ely_session,
             auth::ely::ely_refresh,
             auth::ely::ely_logout,
+            // Авторизация Microsoft (device code, лицензия)
+            auth::microsoft::ms_login_available,
+            auth::microsoft::ms_login_start,
+            auth::microsoft::ms_login_cancel,
+            auth::microsoft::ms_logout,
             // Доступ: launcher-ID, бан, выход из лаунчера
             core::ban::check_access,
             core::ban::exit_launcher,

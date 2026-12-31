@@ -52,8 +52,10 @@ pub struct AuthInfo {
     pub username: String,
     pub uuid: String,
     pub access_token: String,
-    /// "mojang" (Ely.by) или "legacy" (offline).
+    /// "mojang" (Ely.by), "msa" (Microsoft) или "legacy" (offline).
     pub user_type: String,
+    /// XUID аккаунта Microsoft; "0" для Ely.by и офлайна.
+    pub xuid: String,
 }
 
 /// Всё, что нужно для запуска конкретной версии.
@@ -217,7 +219,7 @@ pub fn build_args(opts: &LaunchOptions) -> Vec<String> {
     vars.insert("auth_uuid", opts.auth.uuid.clone());
     vars.insert("auth_access_token", opts.auth.access_token.clone());
     vars.insert("auth_session", opts.auth.access_token.clone());
-    vars.insert("auth_xuid", String::new());
+    vars.insert("auth_xuid", opts.auth.xuid.clone());
     vars.insert("clientid", String::new());
     vars.insert("user_type", opts.auth.user_type.clone());
     vars.insert("user_properties", "{}".into());

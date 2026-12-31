@@ -109,8 +109,8 @@ export const profile = $state({
   coins: 0,
   /** Пользователь завершил авторизацию первого запуска (окно не показывать снова). */
   authCompleted: false,
-  /** Способ входа: "ely" | "offline" | null — не входил. */
-  authMode: null as "ely" | "offline" | null,
+  /** Способ входа: "ely" | "microsoft" | "offline" | null — не входил. */
+  authMode: null as "ely" | "microsoft" | "offline" | null,
   /** Ник текущего аккаунта (для FT coins и профиля). */
   accountNick: null as string | null,
   /** Telegram привязан (друзья и уведомления открываются после привязки). */
@@ -548,7 +548,7 @@ export function openMysteryCase(free: boolean): OpenMysteryResult {
 // --- Авторизация (первый запуск, FT coins, Telegram-2FA) ---
 
 /** Отметить вход завершённым: окно авторизации первого запуска больше не показывается. */
-export function finishAuth(mode: "ely" | "offline", nick: string): void {
+export function finishAuth(mode: "ely" | "microsoft" | "offline", nick: string): void {
   profile.authMode = mode;
   profile.accountNick = nick.trim() || null;
   profile.authCompleted = true;
@@ -572,7 +572,7 @@ export function resetAuth(): void {
 interface PersistedProfile {
   coins: number;
   authCompleted: boolean;
-  authMode: "ely" | "offline" | null;
+  authMode: "ely" | "microsoft" | "offline" | null;
   accountNick: string | null;
   telegramLinked: boolean;
   dailyDay: number;
@@ -663,8 +663,13 @@ function loadPersistedProfile(): void {
     const saved = JSON.parse(raw) as Partial<PersistedProfile>;
     if (typeof saved.coins === "number" && Number.isFinite(saved.coins)) profile.coins = Math.max(0, Math.floor(saved.coins));
     if (typeof saved.authCompleted === "boolean") profile.authCompleted = saved.authCompleted;
-    if (saved.authMode === "ely" || saved.authMode === "offline") profile.authMode = saved.authMode;
-    else if (saved.authMode === null) profile.authMode = null;
+    if (
+      saved.authMode === "ely" ||
+      saved.authMode === "microsoft" ||
+      saved.authMode === "offline"
+    ) {
+      profile.authMode = saved.authMode;
+    } else if (saved.authMode === null) profile.authMode = null;
     if (typeof saved.accountNick === "string") profile.accountNick = saved.accountNick;
     else if (saved.accountNick === null) profile.accountNick = null;
     if (typeof saved.telegramLinked === "boolean") profile.telegramLinked = saved.telegramLinked;

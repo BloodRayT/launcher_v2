@@ -156,7 +156,7 @@ fn validate_filename(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn allowed_modrinth_url(url: &str) -> bool {
+pub(crate) fn allowed_modrinth_url(url: &str) -> bool {
     let parsed = match reqwest::Url::parse(url) {
         Ok(parsed) => parsed,
         Err(_) => return false,

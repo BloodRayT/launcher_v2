@@ -87,7 +87,7 @@
     }
   }
 
-  /** Первый запуск: есть сохранённая сессия Ely.by — авторизация уже завершена. */
+  /** Первый запуск: есть сохранённая сессия Ely.by или аккаунт Microsoft — авторизация завершена. */
   async function initFirstRun(): Promise<void> {
     if (!isTauri()) return;
     try {
@@ -99,6 +99,16 @@
       }
     } catch {
       // сессии нет — пользователь войдёт в окне первого запуска
+    }
+    try {
+      const cfg = await invoke<{ accountMode: string; msUsername: string }>("load_config");
+      if (cfg.accountMode === "microsoft" && cfg.msUsername) {
+        launch.accountMode = "microsoft";
+        launch.msNick = cfg.msUsername;
+        if (!profile.authCompleted) finishAuth("microsoft", cfg.msUsername);
+      }
+    } catch {
+      // конфига нет — окно первого запуска покажет формы входа
     }
   }
 

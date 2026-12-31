@@ -72,11 +72,13 @@
   );
 
   const accountLabel = $derived(
-    profile.authMode === "ely"
-      ? `Ely.by · ${profile.accountNick ?? launch.elyNick}`
-      : profile.authMode === "offline"
-        ? `офлайн · ${profile.accountNick ?? launch.offlineNick}`
-        : "не авторизован",
+    profile.authMode === "microsoft"
+      ? `Microsoft · ${profile.accountNick ?? launch.msNick}`
+      : profile.authMode === "ely"
+        ? `Ely.by · ${profile.accountNick ?? launch.elyNick}`
+        : profile.authMode === "offline"
+          ? `офлайн · ${profile.accountNick ?? launch.offlineNick}`
+          : "не авторизован",
   );
 
   function clampNumber(value: number, min: number, max: number): number {
