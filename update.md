@@ -28,6 +28,90 @@
 ---
 
 ## Журнал
+### 2026-12-31 06:17 — MixAuth в v2: вход Microsoft (device code), CustomSkinLoader, --xuid/--userType (задача 8)
+- Новый модуль `src-tauri/src/auth/microsoft.rs`: полный порт device-code входа из v1
+  (`core/src/microsoft.rs`) — request_device_code, poll_device_login (короткие сбои сети
+  не прерывают вход), refresh_microsoft_tokens, XBOX→XSTS→`login_with_xbox`
+  (`XBL3.0 x={uhs};{token}`), проверка профиля Minecraft (404 → «нет Java Edition»),
+  понятные ошибки XSTS (2148916227/…/2148916238). Ошибки — `String` (в v2 нет LauncherError),
+  сетевые начинаются с префикса «Сеть недоступна» (`NET_ERROR`).
+- Refresh-токен Microsoft хранится в `launcher.json` запечатанным DPAPI
+  (`security::dpapi::protect`/`unprotect`, формат `dpapi:<base64>`); токен Minecraft —
+  только в памяти до запуска. Новые поля конфига: `ms_username`, `ms_uuid`,
+  `ms_refresh_token`; `normalized` знает режим `"microsoft"` (тест обновлён).
+- Команды `ms_login_available` / `ms_login_start` / `ms_login_cancel` / `ms_logout`
+  (по образцу v1 `accounts.rs`): generation-счётчик против устаревших входов, события
+  `ms:login-done` (новый конфиг) / `ms:login-failed` (текст). Client ID берётся из
+  `option_env!("FENIX_MS_CLIENT_ID")` — до установки переменной репозитория и env в
+  `release.yml` кнопка честно показывает «вход не настроен».
+- `launch/mod.rs`: `resolve_auth` стал async + ветка `microsoft` — refresh → XBOX →
+  XSTS → Minecraft при каждом запуске; без сети игра запускается под сохранённым ником
+  (warning в прогрессе). `launch/process.rs`: `AuthInfo.xuid`, подстановка `${auth_xuid}`;
+  user_type: offline → `legacy`, ely → `mojang`, microsoft → `msa`.
+- Новый модуль `src-tauri/src/core/skinloader.rs` (порт v1 `skin_loader.rs`): конфиг
+  CustomSkinLoader пишется в инстанс при каждом запуске (FenixCraft → ElyBy → Mojang →
+  LocalSkin), мод ставится сам лаунчер через Modrinth API (манифесты сборок моды не
+  раздают; universal jar 15.x, поддерживает 1.21.1 и 26.2), флаг
+  `-Dcustomskinloader.ignorePatchFailure=true` в JVM-аргументах. `sync.rs`:
+  keep-list — jar `customskinloader*` не удаляется `remove_foreign_mods`.
+  `version_marker_jar` НЕ перенесён (classpath всегда содержит ванильный клиент).
+- Фронтенд: режим `"microsoft"` в типах `AccountMode`/`LauncherConfig`/`authMode`;
+  вкладка «Microsoft» в `AccountModal.svelte` (код устройства + открытие страницы
+  входа, ожидание подтверждения, сессия с выходом, честное «не настроен»);
+  `settings.config` обновляется из события `ms:login-done` (save_config не затрёт
+  сессию); ники/подписи — TopNav, ProfilePage, BuildsPage, ClanPage, SettingsPage;
+  `initFirstRun` в `+page.svelte` узнаёт сохранённый аккаунт Microsoft.
+- Проверка: `cargo check` ok, `cargo test --lib` — 71 passed / 0 failed (3 новых теста
+  microsoft, 2 skinloader), `npm run check` — 0 errors / 0 warnings.
+
+### 2026-12-31 05:45 — мост префиксов кланов на VDS: теги в LuckPerms
+- `clan-prefix-bridge.py` на сервере (89.34.219.72): каждые 2 минуты (cron + flock)
+  тянет `GET /social/bridge/clan-prefixes?token=…` (EVENTS_BRIDGE_TOKEN) и через
+  `screen -S fenix-mc -X stuff` выставляет/снимает префиксы `meta setprefix 100
+  &6[ТЕГ]&r` (вес 100 — выше групповых 0); при выходе/распуске префикс снимается.
+- Задеплоен, `py_compile` ок, ручные прогоны rc=0; crontab дополнен второй строкой.
+
+### 2026-12-31 05:30 — клиент социалки v2: друзья, кланы, чат (задача 7, клиентская часть)
+- Rust: `core/social.rs` (18 команд к `/social/*` через identity-заголовки),
+  `economy.rs` + DELETE (заявки в друзья), регистрация в `lib.rs`.
+- Стор `social.svelte.ts`, переписанные `FriendsPage.svelte` (заявки, поиск по нику,
+  блок/разблок, чат) и `ClanPage.svelte` (создание/приглашения/состав/звания/чат клана),
+  тег клана рядом с ником в `TopNav.svelte`. Коммит `360fe56` (10 файлов, +948/−645).
+- Проверка: `npm run check` 0/0, `cargo check` Finished.
+
+### 2026-12-31 05:12 — бэкенд социалки: друзья, кланы, чат (задача 7, серверная часть)
+- Новый модуль `backend/social.py` (роутер `/api/launcher/social`): друзья
+  (заявка/принять/отклонить/удалить), блокировка (расторгает дружбу и убирает
+  сообщения из чата), кланы (создание с тегом 2–6 латиниц/цифр, приглашение,
+  принятие, кик, выход с передачей лидерства старейшему, распускание при последнем
+  выходе, звания глава/куратор/боец), чат с комнатами `all`/`clan` (тег клана
+  в сообщении, антифлуд 1 сообщение/2 с, пагинация по id, скрытие заблокированных).
+- Identity — общий контракт экономики: Bearer JWT Ely.by или `X-Offline-Nick`;
+  публичный список кланов доступен и анонимам (`joined=false`).
+- Мост игровых префиксов: `GET /social/bridge/clan-prefixes?token=…` (тот же
+  EVENTS_BRIDGE_TOKEN, что у призов) — состав кланов для скрипта на VDS, который
+  будет выставлять теги в LuckPerms (префикс в чате/табе сервера).
+- Схема БД (`store.py`): таблицы friends, blocks, clans, clan_members,
+  clan_invites, chat_messages; роутер подключён в `app.py`.
+- Тесты `tests/test_social.py` (5): полный жизненный цикл друзей, блок и чат,
+  клан (создание→кик→наследие→распуск), комнаты чата и антифлуд, мост префиксов.
+  Вся сюита: **107 passed**.
+- v1 коммит `2b0cdbb`; задеплоено на fenixcraft.ru (пересборка контейнера),
+  смоук-тест: /events 200, /social/clans — пустой список, /social/friends — ок.
+
+### 2026-12-31 04:30 — ивенты в лаунчере v2: живые карточки, участие, админка (задача 10, клиент)
+- `EventsPage.svelte` переписан с мёртвых демо-работ (EventWork/EVENT_WORKS
+  удалены из catalog.ts) на реальные карточки из бэкенда: картинка события
+  (h-36 object-cover + заглушка), бейдж, призы, счётчик участников, кнопки
+  вступить/выйти, состояния загрузки/пустоты/ошибки.
+- Новый стор `stores/events.svelte.ts` (список, joined, участие/выход).
+- `AdminCabinet.svelte`: вкладка «Ивенты» — полный CRUD событий (название,
+  бейдж, текст, приз-монеты, приз-предмет, активность), загрузка картинки
+  (base64 ≤6 МБ), список участников, выдача приза (монеты + предметы в очередь
+  моста на игровом VDS).
+- Проверено: `npm run check` — 0 ошибок; `cargo check` — ок.
+- v2 коммит `8942e27` (6 файлов, +522/−154), локально до релиза 0.14.
+
 ### 2026-12-31 02:14 — автоматическая проверка обновлений: окно «Вышло обновление лаунчера!»
 - Новый UpdateModal.svelte: при запуске (через 4 с, если в настройках включено
   «Обновлять автоматически при запуске») зовёт check_update_prefer_server
