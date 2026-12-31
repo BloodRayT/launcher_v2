@@ -1,17 +1,15 @@
-// Локальное состояние профиля и социалки: монеты, ежедневный вход (с датой
-// последнего входа), задания, оформление, скины/плащи, друзья, кланы, промокоды.
-// Хранится в localStorage до появления аккаунта на бэкенде fenixcraft.ru (net::api).
+// Локальное состояние профиля: монеты, ежедневный вход (с датой последнего
+// входа), задания, оформление, скины/плащи, промокоды. Друзья и кланы — на
+// бэкенде (stores/social.svelte.ts). Хранится в localStorage.
 
 import {
   AVATARS,
   BACKGROUNDS,
-  CLANS,
   FRAMES,
   ICONS,
   NICK_GRADIENTS,
   findShopItem,
   type CaseDef,
-  type Clan,
 } from "#lib/data/catalog.ts";
 import { findPromoItem, type PromoItemKind } from "#lib/data/promo-cases.ts";
 import { journalInfo } from "./journal.svelte";
@@ -51,20 +49,6 @@ export const CASE_DUO_MINUTES = 30;
 export const CASE_PAID_PRICE = 500;
 export const MAX_FREE_CASES_PER_DAY = 5;
 
-export interface Friend {
-  nick: string;
-  online: boolean;
-  addedAt: number;
-}
-
-export interface ClanMessage {
-  id: number;
-  author: string;
-  rank: string;
-  time: string;
-  text: string;
-}
-
 export interface TaskDef {
   id: string;
   title: string;
@@ -87,7 +71,6 @@ export interface ElySkinState {
 export const DAILY_REWARDS = [100, 200, 300, 400, 500, 600, 700];
 export const STREAK_SHIELD_PRICE = 300;
 export const MAX_STREAK_SHIELDS = 2;
-export const CLAN_CREATE_COST = 500;
 
 export const TASKS: TaskDef[] = [
   {
@@ -168,18 +151,7 @@ export const profile = $state({
   ownedBadges: [] as string[],
   /** Надетые значки профиля (до трёх), ids из ICONS. */
   equippedBadges: [] as string[],
-  friends: [] as Friend[],
-  blocked: [] as string[],
   invisible: false,
-  clanId: null as string | null,
-  /** Кланы, созданные игроком за золотые монеты. */
-  createdClans: [] as Clan[],
-  messages: [
-    { id: 1, author: "Fenix_Ash", rank: "Глава клана", time: "22:14", text: "Всем привет! Собираемся на спавне в 21:00." },
-    { id: 2, author: "SnowKeeper", rank: "Участник", time: "22:16", text: "Я за, только докрафчу кирку." },
-    { id: 3, author: "DawnWatch", rank: "Участник", time: "22:18", text: "Возьму с собой зелья на огнестойкость." },
-  ] as ClanMessage[],
-  nextMessageId: 4,
   /** Прогресс заданий: id задания → выполнено шагов. */
   taskProgress: {} as Record<string, number>,
   taskClaimed: [] as string[],
@@ -334,110 +306,6 @@ export function noteGameLaunched(): void {
 
 export function noteCaseOpened(): void {
   bumpTask("case");
-}
-
-// --- Друзья ---
-
-const NICK_RE = /^[A-Za-z0-9_]{3,16}$/;
-
-/** Добавить друга по нику. Возвращает текст ошибки или null при успехе. */
-export function addFriend(rawNick: string): string | null {
-  const nick = rawNick.trim();
-  if (!NICK_RE.test(nick)) return "Ник: 3–16 символов — латиница, цифры и _";
-  const lower = nick.toLowerCase();
-  if (profile.friends.some((f) => f.nick.toLowerCase() === lower)) return "Этот игрок уже в друзьях";
-  if (profile.blocked.some((b) => b.toLowerCase() === lower)) return "Игрок находится в заблокированных";
-  profile.friends.push({ nick, online: false, addedAt: Date.now() });
-  bumpTask("friend");
-  journalInfo("friends", `Заявка в друзья отправлена: ${nick}`);
-  return null;
-}
-
-export function removeFriend(nick: string): void {
-  profile.friends = profile.friends.filter((f) => f.nick !== nick);
-  journalInfo("friends", `Игрок удалён из друзей: ${nick}`);
-}
-
-export function blockFriend(nick: string): void {
-  profile.friends = profile.friends.filter((f) => f.nick !== nick);
-  if (!profile.blocked.includes(nick)) profile.blocked.push(nick);
-  journalInfo("friends", `Игрок заблокирован: ${nick}`);
-}
-
-export function unblockPlayer(nick: string): void {
-  profile.blocked = profile.blocked.filter((b) => b !== nick);
-}
-
-// --- Кланы ---
-
-export function allClans(): Clan[] {
-  return [...CLANS, ...profile.createdClans];
-}
-
-export function postClanMessage(text: string, author: string): void {
-  const clean = text.trim();
-  if (!clean) return;
-  const now = new Date();
-  const time = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  profile.messages.push({ id: profile.nextMessageId++, author, rank: "Участник", time, text: clean });
-}
-
-export function joinClan(clanId: string): void {
-  const clan = allClans().find((c) => c.id === clanId);
-  if (!clan) return;
-  profile.clanId = clan.id;
-  journalInfo("clan", `Вступление в клан: ${clan.name}`);
-}
-
-export function leaveClan(): void {
-  const current = allClans().find((c) => c.id === profile.clanId);
-  profile.clanId = null;
-  if (current) journalInfo("clan", `Выход из клана: ${current.name}`);
-}
-
-/** Создать клан за золотые монеты. Возвращает текст ошибки или null. */
-export function createClan(rawName: string, rawTag: string, leader: string): string | null {
-  const name = rawName.trim();
-  const tag = rawTag.trim();
-  if (name.length < 3 || name.length > 24) return "Название клана: от 3 до 24 символов";
-  if (!/^[A-Za-zА-Яа-яЁё0-9]{1,3}$/.test(tag)) return "Метка клана: 1–3 буквы или цифры";
-  const lower = name.toLowerCase();
-  if (allClans().some((c) => c.name.toLowerCase() === lower)) return "Клан с таким названием уже существует";
-  if (profile.clanId) return "Сначала выйдите из текущего клана";
-  if (profile.coins < CLAN_CREATE_COST) {
-    return `Не хватает золотых монет: создание клана стоит ${CLAN_CREATE_COST}, у вас ${profile.coins}`;
-  }
-  profile.coins -= CLAN_CREATE_COST;
-  const clan: Clan = {
-    id: `clan-${Date.now()}`,
-    name,
-    badge: tag.toUpperCase(),
-    leader,
-    createdBy: leader,
-    rank: "Дерево I",
-    members: 1,
-    maxMembers: 100,
-    wins: 0,
-    points: 0,
-  };
-  profile.createdClans.push(clan);
-  profile.clanId = clan.id;
-  journalInfo("clan", `Создан клан «${name}» за ${CLAN_CREATE_COST} золотых монет (баланс ${profile.coins})`);
-  return null;
-}
-
-/**
- * Удалить клан. Id клана крепится за создателем: удалить может только создатель
- * (или админ, если роль будет подключена к бэкенду). Возвращает текст ошибки или null.
- */
-export function deleteClan(clanId: string, actor: string, isAdmin = false): string | null {
-  const clan = profile.createdClans.find((c) => c.id === clanId);
-  if (!clan) return "Клан не найден";
-  if (!isAdmin && clan.createdBy !== actor) return "Клан может удалить только его создатель";
-  profile.createdClans = profile.createdClans.filter((c) => c.id !== clanId);
-  if (profile.clanId === clanId) profile.clanId = null;
-  journalInfo("clan", `Клан «${clan.name}» удалён`);
-  return null;
 }
 
 // --- Магазин, оформление, кейсы ---
@@ -729,11 +597,7 @@ interface PersistedProfile {
   ownedGradients: string[];
   ownedBadges: string[];
   equippedBadges: string[];
-  friends: Friend[];
-  blocked: string[];
   invisible: boolean;
-  clanId: string | null;
-  createdClans: Clan[];
   taskProgress: Record<string, number>;
   taskClaimed: string[];
   usedPromoCodes: string[];
@@ -769,11 +633,7 @@ function persistedSnapshot(): PersistedProfile {
     ownedGradients: [...profile.ownedGradients],
     ownedBadges: [...profile.ownedBadges],
     equippedBadges: [...profile.equippedBadges],
-    friends: profile.friends.map((f) => ({ ...f })),
-    blocked: [...profile.blocked],
     invisible: profile.invisible,
-    clanId: profile.clanId,
-    createdClans: profile.createdClans.map((c) => ({ ...c })),
     taskProgress: { ...profile.taskProgress },
     taskClaimed: [...profile.taskClaimed],
     usedPromoCodes: [...profile.usedPromoCodes],
@@ -859,19 +719,7 @@ function loadPersistedProfile(): void {
     profile.equippedBadges = asStringArray(saved.equippedBadges, [])
       .filter((id) => ICONS.some((i) => i.id === id))
       .slice(0, MAX_EQUIPPED_BADGES);
-    if (Array.isArray(saved.friends)) {
-      profile.friends = saved.friends.filter(
-        (f): f is Friend => !!f && typeof f.nick === "string" && typeof f.online === "boolean" && typeof f.addedAt === "number",
-      );
-    }
-    profile.blocked = asStringArray(saved.blocked, []);
     if (typeof saved.invisible === "boolean") profile.invisible = saved.invisible;
-    if (saved.clanId === null || typeof saved.clanId === "string") profile.clanId = saved.clanId;
-    if (Array.isArray(saved.createdClans)) {
-      profile.createdClans = saved.createdClans.filter(
-        (c): c is Clan => !!c && typeof c.id === "string" && typeof c.name === "string" && typeof c.badge === "string",
-      );
-    }
     if (saved.taskProgress && typeof saved.taskProgress === "object") {
       const out: Record<string, number> = {};
       for (const [key, value] of Object.entries(saved.taskProgress)) {

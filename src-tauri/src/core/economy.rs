@@ -42,6 +42,7 @@ pub(crate) async fn call(
     let mut request = match method {
         "GET" => client.get(&url),
         "POST" => client.post(&url),
+        "DELETE" => client.delete(&url),
         _ => return Err(unavailable("Неподдерживаемый метод.")),
     };
     match &session {

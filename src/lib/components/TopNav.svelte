@@ -8,6 +8,7 @@
   import { launch } from "#lib/stores/launch.svelte.ts";
   import { initSettingsStore } from "#lib/stores/settings.svelte.ts";
   import { profile } from "#lib/stores/profile.svelte.ts";
+  import { loadSocial, social } from "#lib/stores/social.svelte.ts";
   import { openExternal } from "#lib/utils/platform.ts";
   import { SOCIAL_LINKS, SITE_URL } from "#lib/data/social.ts";
   import { AVATARS } from "#lib/data/catalog.ts";
@@ -26,6 +27,8 @@
 
   const nick = $derived(launch.accountMode === "ely" ? launch.elyNick : launch.offlineNick);
   const avatarLetter = $derived((nick.trim()[0] ?? "F").toUpperCase());
+  /** Тег моего клана — префикс рядом с ником. */
+  const clanTag = $derived(social.myClan?.tag ?? "");
   const avatar = $derived(AVATARS.find((a) => a.id === profile.avatarId) ?? AVATARS[0]);
   const iconBtn = "grid h-9 w-9 shrink-0 place-items-center rounded-full transition-colors";
 
@@ -51,6 +54,7 @@
 
   onMount(() => {
     void initSettingsStore();
+    void loadSocial();
   });
 </script>
 
@@ -252,6 +256,9 @@
         class="grid h-7 w-7 place-items-center bg-gradient-to-br from-ember-400 to-ember-600 text-xs font-bold text-white"
         >{avatarLetter}</span
       >
+    {/if}
+    {#if clanTag}
+      <span class="shrink-0 text-[10px] font-bold text-ember-300">[{clanTag}]</span>
     {/if}
     <span class="max-w-[110px] truncate text-sm font-semibold text-sand-50">{nick}</span>
     {#if launch.accountMode === "offline"}

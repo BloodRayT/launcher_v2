@@ -105,8 +105,8 @@ export interface Clan {
   points: number;
 }
 
-// Демо-кланы убраны по скриншот-пачке: список «Все кланы» начинается пустым,
-// кланы создаются игроком за монеты (createdClans в profile store).
+// Кланы теперь серверные (stores/social.svelte.ts, бэкенд social.py); CLANS
+// оставлен пустым для совместимости импортов.
 export const CLANS: Clan[] = [];
 
 export interface ClanReward {

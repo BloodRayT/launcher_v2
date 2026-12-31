@@ -1,14 +1,18 @@
 <script lang="ts">
-  // Раздел «Друзья»: добавление друзей по нику, реферальная карточка,
-  // режим невидимки. Список друзей пока локальный (до подключения net::api).
+  // Раздел «Друзья»: серверные друзья (бэкенд social.py): заявки в обе стороны,
+  // блокировка. Идентичность (Ely.by или пиратский ник) Rust-команды подставляют
+  // сами — привязка Telegram для доступа больше не нужна.
+  import { onMount } from "svelte";
   import {
-    addFriend,
-    blockFriend,
-    profile,
+    acceptFriend,
+    blockPlayer,
+    declineFriend,
+    loadSocial,
     removeFriend,
+    sendFriendRequest,
+    social,
     unblockPlayer,
-  } from "#lib/stores/profile.svelte.ts";
-  import { nav } from "#lib/stores/nav.svelte.ts";
+  } from "#lib/stores/social.svelte.ts";
   import { REFERRAL_URL } from "#lib/data/social.ts";
   import { copyText } from "#lib/utils/platform.ts";
 
@@ -18,19 +22,33 @@
   let error = $state<string | null>(null);
   let copyStatus = $state<string | null>(null);
   let showBlocked = $state(false);
+  let busy = $state(false);
 
-  // Друзья разблокируются только после Telegram-аутентификации.
-  const telegramLocked = $derived(!profile.telegramLinked);
-
-  const friendCount = $derived(profile.friends.length);
+  const friendCount = $derived(social.friends.length);
   const nextBadge = $derived(BADGES.find((threshold) => threshold > friendCount) ?? 10);
   const remaining = $derived(Math.max(0, nextBadge - friendCount));
   const badgeStates = $derived(
     BADGES.map((threshold, i) => ({ threshold, i, unlocked: friendCount >= threshold })),
   );
 
-  function submitAdd() {
-    const err = addFriend(nick);
+  onMount(() => {
+    void loadSocial();
+  });
+
+  /** Выполнить действие и показать ошибку в общей строке под формой. */
+  async function act(fn: () => Promise<string | null>): Promise<void> {
+    if (busy) return;
+    busy = true;
+    const err = await fn();
+    busy = false;
+    error = err;
+  }
+
+  async function submitAdd() {
+    if (busy) return;
+    busy = true;
+    const err = await sendFriendRequest(nick);
+    busy = false;
     if (err) {
       error = err;
       return;
@@ -53,35 +71,21 @@
       onclick={() => (showBlocked = !showBlocked)}
       class="rounded-xl bg-coal-800 px-4 py-2 text-xs font-semibold text-sand-200 transition-colors hover:bg-coal-700 hover:text-sand-50"
     >
-      Заблокированные ({profile.blocked.length})
+      Заблокированные ({social.blocked.length})
     </button>
   </div>
 
-  {#if telegramLocked}
-    <!-- Гейт: друзья доступны после привязки Telegram -->
-    <div class="glass mx-auto mt-10 max-w-md rounded-2xl p-8 text-center">
-      <div class="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-sky-400/30 to-sky-600/30 text-2xl">
-        ✈️
-      </div>
-      <h2 class="mt-4 text-lg font-bold text-sand-50">Привяжите Telegram</h2>
-      <p class="mt-2 text-sm leading-relaxed text-sand-400">
-        Друзья и невидимка разблокируются после Telegram-аутентификации: бот выдаст код, а вы отправите его боту —
-        это займёт минуту.
-      </p>
-      <button
-        type="button"
-        onclick={() => (nav.telegramPromptOpen = true)}
-        class="mt-5 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-6 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105"
-      >
-        Привязать Telegram
-      </button>
-    </div>
-  {:else}
+  {#if !social.available && social.loaded}
+    <p class="mb-3 shrink-0 rounded-xl border border-offline/30 bg-offline/10 px-4 py-2.5 text-xs text-offline" role="alert">
+      Социалка недоступна: {social.error}
+    </p>
+  {/if}
+
   <form
     class="flex max-w-2xl shrink-0 flex-wrap items-center gap-2"
     onsubmit={(event) => {
       event.preventDefault();
-      submitAdd();
+      void submitAdd();
     }}
   >
     <input
@@ -94,14 +98,15 @@
     />
     <button
       type="submit"
-      class="shrink-0 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105"
+      disabled={busy}
+      class="shrink-0 rounded-xl bg-gradient-to-b from-amber-300 to-amber-500 px-5 py-2.5 text-sm font-bold text-amber-950 transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
     >
       Добавить
     </button>
   </form>
   <p class="mt-2 shrink-0 text-xs text-sand-500">
-    Чтобы позвать друга в свой мир, откройте его для сети в Minecraft (Пауза → Открыть для сети). Друзья увидят кнопку
-    «Присоединиться».
+    Заявка уйдёт игроку с этим ником на сервере. Чтобы позвать друга в свой мир, откройте его для сети в
+    Minecraft (Пауза → Открыть для сети).
   </p>
   {#if error}
     <p class="mt-2 shrink-0 text-xs font-medium text-offline" role="alert">{error}</p>
@@ -110,16 +115,16 @@
   {#if showBlocked}
     <div class="glass mt-3 max-w-2xl shrink-0 rounded-xl p-4">
       <h2 class="mb-2 text-sm font-bold text-sand-50">Заблокированные</h2>
-      {#if profile.blocked.length === 0}
+      {#if social.blocked.length === 0}
         <p class="text-xs text-sand-500">Заблокированных игроков нет.</p>
       {:else}
         <ul class="space-y-1.5">
-          {#each profile.blocked as blockedNick (blockedNick)}
+          {#each social.blocked as blocked (blocked.elyId)}
             <li class="flex items-center justify-between gap-3 text-sm text-sand-200">
-              {blockedNick}
+              {blocked.username}
               <button
                 type="button"
-                onclick={() => unblockPlayer(blockedNick)}
+                onclick={() => void act(() => unblockPlayer(blocked.elyId))}
                 class="rounded-lg bg-coal-700 px-3 py-1 text-xs font-semibold text-sand-100 hover:bg-coal-600"
               >
                 Разблокировать
@@ -174,46 +179,102 @@
       </p>
     </div>
 
-    <!-- Список друзей -->
-    <div class="thin-scroll min-h-0 overflow-y-auto pr-1">
-      <h2 class="mb-2 text-sm font-bold text-sand-50">Друзья ({friendCount})</h2>
-      {#if friendCount === 0}
-        <p class="text-sm text-sand-400">Пока никого. Добавьте друга по нику.</p>
-      {:else}
-        <div class="space-y-2">
-          {#each profile.friends as friend (friend.nick)}
-            <div class="glass flex items-center gap-3 rounded-xl px-4 py-3">
-              <div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-ember-400 to-ember-600 text-sm font-bold text-white">
-                {friend.nick.slice(0, 1).toUpperCase()}
+    <!-- Друзья и заявки -->
+    <div class="thin-scroll min-h-0 space-y-4 overflow-y-auto pr-1">
+      {#if social.incoming.length > 0}
+        <section>
+          <h2 class="mb-2 text-sm font-bold text-sand-50">Входящие заявки ({social.incoming.length})</h2>
+          <div class="space-y-2">
+            {#each social.incoming as request (request.elyId)}
+              <div class="glass flex items-center gap-3 rounded-xl px-4 py-3">
+                <div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-ember-400 to-ember-600 text-sm font-bold text-white">
+                  {(request.username ?? "?").slice(0, 1).toUpperCase()}
+                </div>
+                <div class="min-w-0 flex-1 truncate text-sm font-semibold text-sand-50">
+                  {request.username ?? request.elyId}
+                </div>
+                <button
+                  type="button"
+                  onclick={() => void act(() => acceptFriend(request.elyId))}
+                  class="rounded-lg bg-gradient-to-b from-amber-300 to-amber-500 px-3 py-1.5 text-xs font-bold text-amber-950 hover:brightness-105"
+                >
+                  Принять
+                </button>
+                <button
+                  type="button"
+                  onclick={() => void act(() => declineFriend(request.elyId))}
+                  class="rounded-lg bg-coal-800 px-3 py-1.5 text-xs font-semibold text-sand-200 hover:bg-coal-700 hover:text-sand-50"
+                >
+                  Отклонить
+                </button>
               </div>
-              <div class="min-w-0 flex-1">
-                <div class="truncate text-sm font-semibold text-sand-50">{friend.nick}</div>
-                <div class="text-[11px] text-sand-500">{friend.online ? "в сети" : "не в сети"}</div>
-              </div>
-              <button
-                type="button"
-                onclick={() => blockFriend(friend.nick)}
-                class="rounded-lg px-2.5 py-1 text-xs font-semibold text-sand-500 hover:bg-white/5 hover:text-warning"
-              >
-                Заблокировать
-              </button>
-              <button
-                type="button"
-                onclick={() => removeFriend(friend.nick)}
-                class="rounded-lg bg-coal-800 px-2.5 py-1 text-xs font-semibold text-sand-200 hover:bg-coal-700 hover:text-sand-50"
-              >
-                Удалить
-              </button>
-            </div>
-          {/each}
-        </div>
+            {/each}
+          </div>
+        </section>
       {/if}
+
+      {#if social.outgoing.length > 0}
+        <section>
+          <h2 class="mb-2 text-sm font-bold text-sand-50">Отправленные заявки ({social.outgoing.length})</h2>
+          <div class="space-y-2">
+            {#each social.outgoing as request (request.elyId)}
+              <div class="glass flex items-center gap-3 rounded-xl px-4 py-3">
+                <div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-coal-700 text-sm font-bold text-sand-300">
+                  {(request.username ?? "?").slice(0, 1).toUpperCase()}
+                </div>
+                <div class="min-w-0 flex-1 truncate text-sm font-semibold text-sand-200">
+                  {request.username ?? request.elyId}
+                </div>
+                <span class="text-[11px] text-sand-500">ожидает</span>
+                <button
+                  type="button"
+                  onclick={() => void act(() => removeFriend(request.elyId))}
+                  class="rounded-lg bg-coal-800 px-3 py-1.5 text-xs font-semibold text-sand-200 hover:bg-coal-700 hover:text-sand-50"
+                >
+                  Отменить
+                </button>
+              </div>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      <section>
+        <h2 class="mb-2 text-sm font-bold text-sand-50">Друзья ({friendCount})</h2>
+        {#if friendCount === 0}
+          <p class="text-sm text-sand-400">Пока никого. Добавьте друга по нику.</p>
+        {:else}
+          <div class="space-y-2">
+            {#each social.friends as friend (friend.elyId)}
+              <div class="glass flex items-center gap-3 rounded-xl px-4 py-3">
+                <div class="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-ember-400 to-ember-600 text-sm font-bold text-white">
+                  {friend.username.slice(0, 1).toUpperCase()}
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="truncate text-sm font-semibold text-sand-50">{friend.username}</div>
+                  <div class="text-[11px] text-sand-500">
+                    {friend.lastSeen ? `был(а) в сети ${new Date(friend.lastSeen * 1000).toLocaleDateString()}` : "онлайн-статус неизвестен"}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onclick={() => void act(() => blockPlayer(friend.username))}
+                  class="rounded-lg px-2.5 py-1 text-xs font-semibold text-sand-500 hover:bg-white/5 hover:text-warning"
+                >
+                  Заблокировать
+                </button>
+                <button
+                  type="button"
+                  onclick={() => void act(() => removeFriend(friend.elyId))}
+                  class="rounded-lg bg-coal-800 px-2.5 py-1 text-xs font-semibold text-sand-200 hover:bg-coal-700 hover:text-sand-50"
+                >
+                  Удалить
+                </button>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </section>
     </div>
   </div>
-
-  <label class="mt-3 flex shrink-0 cursor-pointer items-center gap-2.5 text-xs text-sand-300">
-    <input type="checkbox" bind:checked={profile.invisible} class="h-4 w-4 accent-ember-400" />
-    Невидимка: друзья видят меня как «не в сети»
-  </label>
-  {/if}
 </section>

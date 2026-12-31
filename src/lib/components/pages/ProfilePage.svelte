@@ -49,6 +49,7 @@
     type ProfileTab,
   } from "#lib/stores/profile.svelte.ts";
   import { economy, redeemServerPromo } from "#lib/stores/economy.svelte.ts";
+  import { social } from "#lib/stores/social.svelte.ts";
   import { errorText, openExternal } from "#lib/utils/platform.ts";
 
   type ItemKind = "frame" | "avatar" | "background" | "gradient" | "badge";
@@ -181,7 +182,10 @@
   );
 
   // --- Кейсы ---
-  const hasOnlineFriend = $derived(profile.friends.some((f) => f.online));
+  // Друг считается онлайн, если был на сервере недавно (порог 300 с, как в админке).
+  const hasOnlineFriend = $derived(
+    social.friends.some((f) => (f.lastSeen ?? 0) * 1000 > Date.now() - 300_000),
+  );
   const freeCaseReady = $derived(
     profile.caseMinutes >= CASE_FREE_MINUTES && profile.casesToday < MAX_FREE_CASES_PER_DAY,
   );
