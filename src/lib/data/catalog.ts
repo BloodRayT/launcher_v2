@@ -129,25 +129,6 @@ export const CLAN_REWARDS: ClanReward[] = [
   { id: "r9", title: "Клановая: железо", kind: "Рамка", requirement: "Ранг «Железо V»", style: "linear-gradient(135deg, #cfd8e0, #5e6873)" },
 ];
 
-export interface EventWork {
-  id: string;
-  author: string;
-  photos: number;
-  style: string;
-}
-
-export const EVENT_WORKS: EventWork[] = [
-  { id: "w1", author: "fftoper", photos: 3, style: "linear-gradient(135deg,#ff8a1e,#7c2d12 45%,#1e3a8a)" },
-  { id: "w2", author: "SnowKeeper", photos: 2, style: "linear-gradient(135deg,#f5f0ea,#b91c1c 60%,#3f3f46)" },
-  { id: "w3", author: "ssolaqi", photos: 1, style: "linear-gradient(135deg,#0f172a,#7c2d12 50%,#f59e0b)" },
-  { id: "w4", author: "BAKA_CHAN", photos: 4, style: "linear-gradient(135deg,#e2e8f0,#94a3b8 55%,#d97706)" },
-  { id: "w5", author: "Artmik_291110", photos: 2, style: "linear-gradient(135deg,#1e293b,#9a3412 60%,#fbbf24)" },
-  { id: "w6", author: "lollol67", photos: 5, style: "linear-gradient(135deg,#f8fafc,#b91c1c 50%,#1f2937)" },
-  { id: "w7", author: "ProstoChel1", photos: 3, style: "linear-gradient(135deg,#78350f,#f97316 55%,#fde68a)" },
-  { id: "w8", author: "Dan4ik_02", photos: 1, style: "linear-gradient(135deg,#e0f2fe,#7dd3fc 55%,#14532d)" },
-  { id: "w9", author: "VOIdTraP", photos: 2, style: "linear-gradient(135deg,#020617,#b91c1c 65%,#e2e8f0)" },
-];
-
 // --- Магазин профиля (монеты) ---
 
 export interface ShopItem {

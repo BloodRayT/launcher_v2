@@ -1,64 +1,53 @@
-//! Ивенты: список, участие, работы/фото, голосование и итоги. Контракт
-//! `/api/launcher/events...` с мягким фоллбеком на пустой список.
+//! Ивенты FenixCraft: список активных ивентов, участие и история призов.
+//!
+//! Контракт `/api/launcher/events...` (бекенд fenixcraft.ru). Список публичен,
+//! но принимает личность — тогда в карточках появляется флаг `joined`;
+//! join/leave/wins требуют личность (JWT Ely.by или X-Offline-Nick), поэтому
+//! запросы идут через [`crate::core::economy::call`].
+//!
+//! Ошибки отдаются фронту JSON-ом: `{"available": false, ...}` — сервер
+//! недоступен; `{"success": false, "error": ..., "status": n}` — сервер
+//! ответил ошибкой (нет профиля, ивент завершён и т.п.).
 
 use serde_json::{json, Value};
+use tauri::AppHandle;
 
-use crate::net::backend;
+use crate::core::economy;
 
-async fn get(path: &str) -> Value {
-    backend::get_or_fallback(path, &[]).await
-}
-
-async fn post(path: &str, body: Value) -> Result<Value, String> {
-    backend::mutate("POST", path, Some(body)).await
-}
-
+/// Активные ивенты: карточки с картинкой, текстом и наградой.
+/// При недоступности бэкенда — пустой список (мягкий фоллбек).
 #[tauri::command]
-pub async fn events_list() -> Value {
-    get("/events").await
+pub async fn events_list(app: AppHandle) -> Value {
+    match economy::call(&app, "GET", "/events", None).await {
+        Ok(body) => body,
+        Err(_) => json!({ "available": false, "events": [] }),
+    }
 }
 
+/// Записаться в ивент. Нужен созданный профиль: бэкенд ответит пояснением,
+/// если игрок ещё не запускался в лаунчере.
 #[tauri::command]
-pub async fn event_join(id: i64, data: Option<Value>) -> Result<Value, String> {
-    post(&format!("/events/{id}/join"), data.unwrap_or_else(|| json!({}))).await
+pub async fn event_join(app: AppHandle, id: i64) -> Value {
+    match economy::call(&app, "POST", &format!("/events/{id}/join"), Some(json!({}))).await {
+        Ok(body) => body,
+        Err(err) => err,
+    }
 }
 
+/// Отменить запись в ивент (история выданных призов сохраняется).
 #[tauri::command]
-pub async fn event_leave(id: i64) -> Result<Value, String> {
-    post(&format!("/events/{id}/leave"), json!({})).await
+pub async fn event_leave(app: AppHandle, id: i64) -> Value {
+    match economy::call(&app, "POST", &format!("/events/{id}/leave"), Some(json!({}))).await {
+        Ok(body) => body,
+        Err(err) => err,
+    }
 }
 
+/// История призов игрока: что админ выдал за выполненные ивенты.
 #[tauri::command]
-pub async fn event_works(id: i64) -> Value {
-    get(&format!("/events/{id}/works")).await
-}
-
-#[tauri::command]
-pub async fn event_work(id: i64, entry: i64) -> Value {
-    get(&format!("/events/{id}/works/{entry}")).await
-}
-
-#[tauri::command]
-pub async fn event_photo(id: i64, data: Value) -> Result<Value, String> {
-    post(&format!("/events/{id}/photo"), data).await
-}
-
-#[tauri::command]
-pub async fn event_photo_delete(id: i64, n: u32) -> Result<Value, String> {
-    post(&format!("/events/{id}/photo-delete"), json!({ "n": n })).await
-}
-
-#[tauri::command]
-pub async fn event_vote(id: i64, entry: i64, on: bool) -> Result<Value, String> {
-    post(&format!("/events/{id}/vote"), json!({ "entry": entry, "on": on })).await
-}
-
-#[tauri::command]
-pub async fn event_seen(id: i64) -> Result<Value, String> {
-    post(&format!("/events/{id}/seen"), json!({})).await
-}
-
-#[tauri::command]
-pub async fn event_wins() -> Value {
-    get("/events/wins").await
+pub async fn event_wins(app: AppHandle) -> Value {
+    match economy::call(&app, "GET", "/events/wins", None).await {
+        Ok(body) => body,
+        Err(_) => json!({ "available": false, "wins": [] }),
+    }
 }

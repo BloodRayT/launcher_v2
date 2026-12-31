@@ -24,6 +24,7 @@
     | "cases"
     | "cosmetics"
     | "news"
+    | "events"
     | "feedback";
 
   const TAB_LABELS: Record<Tab, string> = {
@@ -34,6 +35,7 @@
     cases: "Кейсы",
     cosmetics: "Косметика",
     news: "Новости",
+    events: "Ивенты",
     feedback: "Обращения",
   };
 
@@ -127,6 +129,30 @@
     username: string;
     contact: string;
   }
+  /** Ивент (ответ /admin/events; поля — колонки SQLite + imageUrl). */
+  interface AdminEvent {
+    id: number;
+    title: string;
+    subtitle: string;
+    text: string;
+    image: string;
+    imageUrl: string;
+    prize_coins: number;
+    prize_item: string;
+    prize_qty: number;
+    active: boolean;
+    participants: number;
+  }
+  /** Участник ивента (ответ /admin/events/{id}/participants). */
+  interface EventParticipant {
+    elyId: string;
+    username: string;
+    joined: boolean;
+    granted: boolean;
+    coinsGiven: boolean;
+    itemGiven: boolean;
+    created: number;
+  }
 
   let stats = $state<Stats | null>(null);
   let online = $state<OnlinePlayer[]>([]);
@@ -171,6 +197,20 @@
   let noticeScope = $state("all");
   let noticeMessage = $state("");
   let noticeHours = $state("24");
+
+  // --- Ивенты ---
+  let adminEvents = $state<AdminEvent[]>([]);
+  let evEditId = $state<number | null>(null);
+  let evTitle = $state("");
+  let evSubtitle = $state("");
+  let evText = $state("");
+  let evCoins = $state("0");
+  let evItem = $state("");
+  let evQty = $state("1");
+  let evActive = $state(true);
+  /** Раскрытый список участников (id ивента) или null. */
+  let evOpen = $state<number | null>(null);
+  let evParticipants = $state<Record<number, EventParticipant[]>>({});
 
   let replyText = $state<Record<number, string>>({});
   let show2fa = $state(false);
@@ -261,6 +301,11 @@
           ]);
           news = n.news ?? [];
           notices = t.notices ?? [];
+          break;
+        }
+        case "events": {
+          const data = await panelRequest<{ events: AdminEvent[] }>("GET", "/admin/events");
+          adminEvents = data.events ?? [];
           break;
         }
         case "feedback": {
@@ -431,6 +476,114 @@
   async function deleteNotice(id: number): Promise<void> {
     const result = await run(() => panelRequest<unknown>("DELETE", `/admin/notices/${id}`));
     if (result !== null) void loadTab();
+  }
+
+  // --- Ивенты ---
+
+  function resetEventForm(): void {
+    evEditId = null;
+    evTitle = "";
+    evSubtitle = "";
+    evText = "";
+    evCoins = "0";
+    evItem = "";
+    evQty = "1";
+    evActive = true;
+  }
+
+  function editEvent(event: AdminEvent): void {
+    evEditId = event.id;
+    evTitle = event.title;
+    evSubtitle = event.subtitle;
+    evText = event.text;
+    evCoins = String(event.prize_coins);
+    evItem = event.prize_item;
+    evQty = String(event.prize_qty);
+    evActive = event.active;
+  }
+
+  /** Создать или обновить ивент (id в теле переключает режим). */
+  async function saveEvent(): Promise<void> {
+    const result = await run(() =>
+      panelRequest<{ id: number }>("POST", "/admin/events", {
+        id: evEditId,
+        title: evTitle.trim(),
+        subtitle: evSubtitle.trim(),
+        text: evText,
+        prizeCoins: Number.parseInt(evCoins, 10) || 0,
+        prizeItem: evItem.trim(),
+        prizeQty: Number.parseInt(evQty, 10) || 0,
+        active: evActive,
+      }),
+    );
+    if (result) {
+      notice = evEditId !== null
+        ? "Ивент обновлён."
+        : `Ивент создан (id ${result.id}). Загрузите картинку кнопкой «Картинка».`;
+      resetEventForm();
+      void loadTab();
+    }
+  }
+
+  async function deleteEvent(id: number): Promise<void> {
+    const result = await run(() => panelRequest<unknown>("DELETE", `/admin/events/${id}`));
+    if (result !== null) {
+      notice = "Ивент удалён.";
+      if (evEditId === id) resetEventForm();
+      void loadTab();
+    }
+  }
+
+  /** Загрузить картинку ивента (файл → base64 → бэкенд). */
+  async function uploadEventImage(id: number, file: File): Promise<void> {
+    if (file.size > 4_000_000) {
+      error = "Картинка больше 4 МБ — уменьшите файл.";
+      return;
+    }
+    const result = await run(async () => {
+      const data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Не удалось прочитать файл."));
+        reader.readAsDataURL(file);
+      });
+      return panelRequest<unknown>("POST", `/admin/events/${id}/image`, { data });
+    });
+    if (result !== null) {
+      notice = "Картинка загружена.";
+      void loadTab();
+    }
+  }
+
+  async function loadParticipants(id: number): Promise<void> {
+    const result = await run(() =>
+      panelRequest<{ participants: EventParticipant[] }>("GET", `/admin/events/${id}/participants`),
+    );
+    if (result) evParticipants[id] = result.participants ?? [];
+  }
+
+  async function toggleParticipants(id: number): Promise<void> {
+    if (evOpen === id) {
+      evOpen = null;
+      return;
+    }
+    await loadParticipants(id);
+    evOpen = id;
+  }
+
+  /** Выдать приз участнику: монеты сразу, предмет — в очередь моста на VDS. */
+  async function grantPrize(eventId: number, elyId: string): Promise<void> {
+    const result = await run(() =>
+      panelRequest<{ coins: number; itemQueued: boolean }>("POST", `/admin/events/${eventId}/prize`, {
+        elyId,
+      }),
+    );
+    if (result) {
+      notice = result.itemQueued
+        ? `Приз выдан: ${result.coins} монет, предмет — в очереди моста (доставим, когда игрок зайдёт на сервер).`
+        : `Приз выдан: ${result.coins} монет.`;
+      void loadParticipants(eventId);
+    }
   }
 
   // --- Обращения ---
@@ -923,6 +1076,120 @@
                 </div>
               {:else}
                 <p class="px-3 py-2 text-xs text-sand-500">Объявлений нет</p>
+              {/each}
+            </div>
+          {/if}
+
+          {#if tab === "events"}
+            <!-- Создание/редактирование ивента -->
+            <form
+              class="mb-3 grid gap-2 rounded-xl border border-white/10 bg-coal-800/50 p-3"
+              onsubmit={(event) => {
+                event.preventDefault();
+                void saveEvent();
+              }}
+            >
+              <div class="flex gap-2">
+                <input bind:value={evTitle} placeholder="Название ивента" required maxlength="120"
+                  class="flex-1 rounded-lg border border-white/10 bg-coal-800 px-2.5 py-1.5 text-xs text-sand-50 outline-none focus:border-ember-500" />
+                <input bind:value={evSubtitle} placeholder="Бейдж (напр. «Зимний ивент»)" maxlength="200"
+                  class="w-48 rounded-lg border border-white/10 bg-coal-800 px-2.5 py-1.5 text-xs text-sand-50 outline-none focus:border-ember-500" />
+              </div>
+              <textarea bind:value={evText} rows="3" maxlength="4000" placeholder="Описание ивента: что делать, когда финиш, как получить приз"
+                class="rounded-lg border border-white/10 bg-coal-800 px-2.5 py-1.5 text-xs text-sand-50 outline-none focus:border-ember-500"></textarea>
+              <div class="flex flex-wrap items-center gap-2 text-xs text-sand-300">
+                <label class="flex items-center gap-1.5">Монеты
+                  <input bind:value={evCoins} type="number" min="0" max="10000000"
+                    class="w-24 rounded-lg border border-white/10 bg-coal-800 px-2 py-1.5 text-xs text-sand-50 outline-none focus:border-ember-500" />
+                </label>
+                <label class="flex items-center gap-1.5">Предмет
+                  <input bind:value={evItem} placeholder="minecraft:diamond" maxlength="64"
+                    class="w-44 rounded-lg border border-white/10 bg-coal-800 px-2 py-1.5 text-xs text-sand-50 outline-none focus:border-ember-500" />
+                </label>
+                <label class="flex items-center gap-1.5">Кол-во
+                  <input bind:value={evQty} type="number" min="0" max="64"
+                    class="w-16 rounded-lg border border-white/10 bg-coal-800 px-2 py-1.5 text-xs text-sand-50 outline-none focus:border-ember-500" />
+                </label>
+                <label class="flex items-center gap-1.5">
+                  <input type="checkbox" bind:checked={evActive} /> Активный
+                </label>
+                <div class="flex-1"></div>
+                {#if evEditId !== null}
+                  <button type="button" onclick={resetEventForm}
+                    class="rounded-lg bg-coal-700 px-3 py-1.5 text-xs font-semibold text-sand-100">Отмена</button>
+                {/if}
+                <button type="submit" class="rounded-lg bg-gradient-to-b from-ember-400 to-ember-500 px-3 py-1.5 text-xs font-bold text-white">
+                  {evEditId !== null ? "Сохранить" : "Создать ивент"}
+                </button>
+              </div>
+            </form>
+
+            <!-- Список ивентов -->
+            <div class="space-y-2">
+              {#each adminEvents as e (e.id)}
+                <div class="rounded-xl border border-white/10 p-3">
+                  <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span class="rounded px-1.5 py-0.5 text-[10px] {e.active ? 'bg-online/15 text-online' : 'bg-coal-700 text-sand-400'}">
+                      {e.active ? "активный" : "выключен"}
+                    </span>
+                    <b class="text-sand-50">{e.title}</b>
+                    <span class="text-sand-500">участников: {e.participants}</span>
+                    <div class="flex-1"></div>
+                    <button type="button" onclick={() => editEvent(e)}
+                      class="rounded bg-coal-700 px-2 py-1 text-[10px] text-sand-200 hover:bg-coal-600">Редактировать</button>
+                    <label class="cursor-pointer rounded bg-coal-700 px-2 py-1 text-[10px] text-sand-200 hover:bg-coal-600">
+                      Картинка
+                      <input
+                        type="file"
+                        accept="image/*"
+                        class="hidden"
+                        onchange={(event) => {
+                          const file = (event.currentTarget as HTMLInputElement).files?.[0];
+                          if (file) void uploadEventImage(e.id, file);
+                        }}
+                      />
+                    </label>
+                    <button type="button" onclick={() => void toggleParticipants(e.id)}
+                      class="rounded bg-coal-700 px-2 py-1 text-[10px] text-sand-200 hover:bg-coal-600">Участники</button>
+                    <button type="button" onclick={() => void deleteEvent(e.id)}
+                      class="rounded bg-red-500/15 px-2 py-1 text-[10px] text-red-300 hover:bg-red-500/25">✕</button>
+                  </div>
+                  {#if e.text}
+                    <p class="mt-1 line-clamp-2 text-[11px] whitespace-pre-wrap text-sand-400">{e.text}</p>
+                  {/if}
+                  {#if e.prize_coins > 0 || e.prize_item}
+                    <p class="mt-1 text-[11px] text-amber-300">
+                      Приз: {e.prize_coins > 0 ? `${e.prize_coins} монет` : ""}{e.prize_item ? `${e.prize_coins > 0 ? " + " : ""}${e.prize_item} ×${e.prize_qty}` : ""}
+                    </p>
+                  {/if}
+                  {#if evOpen === e.id}
+                    <div class="mt-2 rounded-lg border border-white/10">
+                      {#each evParticipants[e.id] ?? [] as p (p.elyId)}
+                        <div class="flex items-center gap-2 border-b border-white/5 px-2.5 py-1.5 text-[11px] last:border-0">
+                          <b class="text-sand-50">{p.username || p.elyId}</b>
+                          {#if !p.joined}
+                            <span class="text-sand-500">(вышел)</span>
+                          {/if}
+                          <div class="flex-1"></div>
+                          {#if p.granted}
+                            <span class="text-online">
+                              приз выдан{p.itemGiven ? " · предмет доставлен" : ""}
+                            </span>
+                          {:else if p.joined}
+                            <button type="button" onclick={() => void grantPrize(e.id, p.elyId)}
+                              class="rounded bg-ember-500/20 px-2 py-0.5 text-[10px] text-ember-300 hover:bg-ember-500/30">
+                              Выдать приз
+                            </button>
+                          {/if}
+                        </div>
+                      {:else}
+                        <p class="px-2.5 py-2 text-[11px] text-sand-500">Участников нет</p>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {:else}
+                <p class="text-xs text-sand-500">Ивентов нет — создайте первый выше</p>
               {/each}
             </div>
           {/if}

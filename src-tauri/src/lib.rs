@@ -156,12 +156,6 @@ pub fn run() {
             core::events::events_list,
             core::events::event_join,
             core::events::event_leave,
-            core::events::event_works,
-            core::events::event_work,
-            core::events::event_photo,
-            core::events::event_photo_delete,
-            core::events::event_vote,
-            core::events::event_seen,
             core::events::event_wins,
             // Админка
             core::admin::admin_online,
