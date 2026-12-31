@@ -88,8 +88,9 @@ jobs:
           # показывает «вход не настроен в этой сборке» (option_env! -> None).
           FENIX_MS_CLIENT_ID: ${{ secrets.FENIX_MS_CLIENT_ID }}
         with:
-          tagName: v__VERSION__
-          releaseName: 'FenixCraft Launcher v__VERSION__'
+          # Имя тега и релиза — из запушенного тега (v0.17, v0.18, …); при workflow_dispatch — из версии приложения.
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
+          releaseName: ${{ github.ref_type == 'tag' && format('FenixCraft Launcher {0}', github.ref_name) || 'FenixCraft Launcher v__VERSION__' }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
