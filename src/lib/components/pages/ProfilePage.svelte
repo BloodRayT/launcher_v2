@@ -683,28 +683,30 @@
     <div class="flex min-w-0 items-center gap-3">
       <FramePreview {frame} avatarImage={avatar.image ?? null} {letter} size={60} />
       <div class="min-w-0">
-        <div class="flex items-center gap-1.5">
-          {#each equippedBadgeItems as badge (badge.id)}
-            <span class="flex shrink-0 items-center gap-1 rounded-md bg-coal-800/70 px-1.5 py-0.5">
-              {#if badge.image}
-                <img
-                  src={badge.image}
-                  alt=""
-                  class="h-4 w-4 shrink-0 [image-rendering:pixelated]"
-                />
-              {/if}
-              <span class="text-[10px] font-semibold text-sand-300">{badge.name}</span>
-            </span>
-          {/each}
-          <h1
-            class="truncate text-2xl leading-tight font-extrabold {gradient
-              ? 'bg-clip-text text-transparent'
-              : 'text-sand-50'}"
-            style={gradient ? `background-image: ${gradient.style}` : undefined}
-          >
-            {nick}
-          </h1>
-        </div>
+        <h1
+          class="truncate text-2xl leading-tight font-extrabold {gradient
+            ? 'bg-clip-text text-transparent'
+            : 'text-sand-50'}"
+          style={gradient ? `background-image: ${gradient.style}` : undefined}
+        >
+          {nick}
+        </h1>
+        {#if equippedBadgeItems.length}
+          <div class="mt-0.5 flex items-center gap-1.5">
+            {#each equippedBadgeItems as badge (badge.id)}
+              <span class="flex shrink-0 items-center gap-1 rounded-md bg-coal-800/70 px-1.5 py-0.5">
+                {#if badge.image}
+                  <img
+                    src={badge.image}
+                    alt=""
+                    class="h-4 w-4 shrink-0 [image-rendering:pixelated]"
+                  />
+                {/if}
+                <span class="text-[10px] font-semibold text-sand-300">{badge.name}</span>
+              </span>
+            {/each}
+          </div>
+        {/if}
         <p class="text-[11px] text-sand-500">{accountLabel}</p>
       </div>
     </div>
@@ -754,22 +756,24 @@
             <div class="-mt-10 mb-3 inline-block">
               <FramePreview {frame} avatarImage={avatar.image ?? null} {letter} size={112} glow />
             </div>
-            <div class="flex items-center gap-1.5">
-              {#each equippedBadgeItems as badge (badge.id)}
-                <span class="flex shrink-0 items-center gap-1 rounded-md bg-coal-800/70 px-1.5 py-0.5">
-                  {#if badge.image}
-                    <img src={badge.image} alt="" class="h-4 w-4 shrink-0 [image-rendering:pixelated]" />
-                  {/if}
-                  <span class="text-[10px] font-semibold text-sand-300">{badge.name}</span>
-                </span>
-              {/each}
-              <div
-                class="truncate text-xl font-extrabold {gradient ? 'bg-clip-text text-transparent' : 'text-sand-50'}"
-                style={gradient ? `background-image: ${gradient.style}` : undefined}
-              >
-                {nick}
-              </div>
+            <div
+              class="truncate text-xl font-extrabold {gradient ? 'bg-clip-text text-transparent' : 'text-sand-50'}"
+              style={gradient ? `background-image: ${gradient.style}` : undefined}
+            >
+              {nick}
             </div>
+            {#if equippedBadgeItems.length}
+              <div class="mt-1 flex items-center gap-1.5">
+                {#each equippedBadgeItems as badge (badge.id)}
+                  <span class="flex shrink-0 items-center gap-1 rounded-md bg-coal-800/70 px-1.5 py-0.5">
+                    {#if badge.image}
+                      <img src={badge.image} alt="" class="h-4 w-4 shrink-0 [image-rendering:pixelated]" />
+                    {/if}
+                    <span class="text-[10px] font-semibold text-sand-300">{badge.name}</span>
+                  </span>
+                {/each}
+              </div>
+            {/if}
             <p class="mt-0.5 text-xs text-sand-500">{accountLabel}</p>
 
             <dl class="mt-4 space-y-1.5 border-t border-white/10 pt-3 text-xs text-sand-400">
@@ -981,7 +985,7 @@
           <div class="glass rounded-2xl p-4">
             <h2 class="mb-2.5 text-sm font-bold text-sand-50">Значки</h2>
             <p class="mb-2.5 text-[11px] text-sand-500">
-              Надето {equippedBadgeItems.length} из {MAX_EQUIPPED_BADGES} — значки показываются перед ником.
+              Надето {equippedBadgeItems.length} из {MAX_EQUIPPED_BADGES} — значки показываются под ником.
             </p>
             <div class="grid grid-cols-5 gap-2">
               {#each badgeItems as entry (entry.item.id)}
